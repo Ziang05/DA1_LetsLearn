@@ -1,4 +1,5 @@
 using LetsLearn.Core.Entities;
+using LetsLearn.Core.Shared;
 using LetsLearn.UseCases.DTOs;
 using LetsLearn.UseCases.ServiceInterfaces;
 using LetsLearn.UseCases.Services.CourseClone;
@@ -262,6 +263,12 @@ namespace LetsLearn.API.Controllers
                     _logger.LogWarning("Update course: mismatched IDs. Route ID: {RouteId}, Body ID: {BodyId}", id, request.Id);
                     return BadRequest(new { message = "The ID in the URL must match the ID in the request body" });
                 }
+
+                var userId = Guid.Parse(User.Claims.First(c => c.Type == "userID").Value);
+                var existingCourse = await _courseService.GetCourseByIdAsync(id, ct);
+                if (existingCourse.Creator?.Id != userId && !User.IsInRole(AppRoles.Admin))
+                    return Forbid();
+
                 var updated = await _courseService.UpdateCourseAsync(request, ct);
                 return Ok(updated);
             }
