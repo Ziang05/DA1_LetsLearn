@@ -5,13 +5,18 @@ services:
       context: .
       dockerfile: LetsLearn.API/Dockerfile
     ports:
-      - "8100:8080"  
+      - "8100:8080"
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
-      - ASPNETCORE_URLS=http://+:8080;
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18890
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=letslearn;Username=postgres;Password=root;Minimum Pool Size=5;Maximum Pool Size=100;Timeout=30;
+      - ConnectionStrings__Redis=redis:6379
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
       - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
     networks:
       - productnetwork
@@ -30,29 +35,44 @@ services:
       - pgdata:/var/lib/postgresql/data
     networks:
       - productnetwork
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d letslearn"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
 
   redis:
-    image: redis
+    image: redis:7-alpine
     ports:
       - "6379:6379"
     networks:
       - productnetwork
     restart: on-failure
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   aspire-dashboard:
     image: mcr.microsoft.com/dotnet/aspire-dashboard:9.3
     environment:
       DOTNET_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
     ports:
-      - "18890:18888"
+      - "18888:18888"
+      - "18889:18889"
+      - "18890:18890"
     networks:
       - productnetwork
+    restart: on-failure
 
   livekit:
     image: livekit/livekit-server
-    command: --dev --node-ip 127.0.0.1
+    command: --dev --node-ip 0.0.0.0
     environment:
-      - "LIVEKIT_KEYS=devkey: this_is_a_very_secret_key_123456789"
+      LIVEKIT_KEYS: "devkey: this_is_a_very_secret_key_123456789"
     ports:
       - "7880:7880"
       - "7881:7881"
@@ -63,6 +83,7 @@ services:
 
 networks:
   productnetwork:
+    driver: bridge
 
 volumes:
   pgdata:

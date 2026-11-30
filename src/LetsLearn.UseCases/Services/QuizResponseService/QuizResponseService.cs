@@ -182,7 +182,9 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                 UserId = studentId,
                 CourseId = await ResolveCourseIdByTopicAsync(dto.TopicId, ct),
                 TopicId = dto.TopicId,
-                EventType = "quiz_submitted",
+                EventType = string.Equals(entity.Status, "Finished", StringComparison.OrdinalIgnoreCase)
+                    ? "quiz_submitted"
+                    : "quiz_attempt_started",
                 EventSource = "quiz_response",
                 Metadata = JsonSerializer.Serialize(new
                 {
@@ -194,7 +196,10 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                 OccurredAt = DateTime.UtcNow
             });
             await _unitOfWork.CommitAsync();
-            await _learningProgressService.MarkTopicCompletedAsync(dto.TopicId, studentId, "submit_quiz", ct);
+            if (string.Equals(entity.Status, "Finished", StringComparison.OrdinalIgnoreCase))
+            {
+                await _learningProgressService.MarkTopicCompletedAsync(dto.TopicId, studentId, "submit_quiz", ct);
+            }
 
             return ToDto(entity);
         }
@@ -271,6 +276,11 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
             }
 
             await _unitOfWork.CommitAsync();
+
+            if (string.Equals(entity.Status, "Finished", StringComparison.OrdinalIgnoreCase))
+            {
+                await _learningProgressService.MarkTopicCompletedAsync(entity.TopicId, studentId, "submit_quiz", ct);
+            }
 
             return ToDto(entity);
         }

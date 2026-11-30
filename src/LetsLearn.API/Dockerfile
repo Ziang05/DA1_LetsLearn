@@ -1,4 +1,4 @@
-﻿# ASP.NET runtime (production base)
+# ASP.NET runtime (production base)
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS base
 WORKDIR /app
 
@@ -10,10 +10,11 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 
-# Copy csproj để restore trước
+# Copy tất cả csproj để restore trước (bao gồm Infrastructure)
 COPY ["LetsLearn.API/LetsLearn.API.csproj", "LetsLearn.API/"]
 COPY ["LetsLearn.Core/LetsLearn.Core.csproj", "LetsLearn.Core/"]
 COPY ["LetsLearn.UseCases/LetsLearn.UseCases.csproj", "LetsLearn.UseCases/"]
+COPY ["LetsLearn.Infrastructure/LetsLearn.Infrastructure.csproj", "LetsLearn.Infrastructure/"]
 
 RUN dotnet restore "LetsLearn.API/LetsLearn.API.csproj"
 

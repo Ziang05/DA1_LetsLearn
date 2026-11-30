@@ -29,6 +29,7 @@ using StackExchange.Redis;
 using System.Text;
 using LetsLearn.API.Hubs;
 using LetsLearn.API.Services;
+using LetsLearn.API.DevData;
 
 
 var builder = WebApplication.CreateBuilder(args);
@@ -229,6 +230,11 @@ await using (var scope = app.Services.CreateAsyncScope())
         {
             Console.WriteLine($"Failed to create admin user: {ex.Message}");
         }
+    }
+
+    if (app.Environment.IsDevelopment())
+    {
+        await DemoDataSeeder.SeedAsync(services, app.Logger);
     }
 }
 
