@@ -6,6 +6,7 @@ using LetsLearn.Core.Entities;
 using LetsLearn.Core.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 
 namespace LetsLearn.API.Controllers
 {
@@ -15,11 +16,13 @@ namespace LetsLearn.API.Controllers
     {
         private readonly IPaymentService _paymentService;
         private readonly IUnitOfWork _uow;
+        private readonly IConfiguration _configuration;
 
-        public PaymentController(IPaymentService paymentService, IUnitOfWork uow)
+        public PaymentController(IPaymentService paymentService, IUnitOfWork uow, IConfiguration configuration)
         {
             _paymentService = paymentService;
             _uow = uow;
+            _configuration = configuration;
         }
 
         [HttpGet("create-url")]
@@ -121,9 +124,9 @@ namespace LetsLearn.API.Controllers
 
                         await _uow.CommitAsync();
                         
-                        // Redirect to home page with status for notification
-                        var frontendUrl = "http://localhost:3000/home"; 
-                        return Redirect($"{frontendUrl}?paymentStatus={payment.Status}&courseId={payment.CourseId}");
+                        var mobileReturnUrl = _configuration["Payment:MobileReturnUrl"] ?? "letslearn://payment-result";
+                        var separator = mobileReturnUrl.Contains('?') ? "&" : "?";
+                        return Redirect($"{mobileReturnUrl}{separator}paymentStatus={Uri.EscapeDataString(payment.Status)}&courseId={Uri.EscapeDataString(payment.CourseId)}");
                     }
                 }
             }

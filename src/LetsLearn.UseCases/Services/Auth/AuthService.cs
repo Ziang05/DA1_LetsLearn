@@ -103,9 +103,9 @@ namespace LetsLearn.UseCases.Services.Auth
         // Decision points (D):
         // - Delegates to refresh service, no branching here: +0
         // D = 0 => Minimum Test Cases = D + 1 = 1
-        public async Task RefreshAsync(HttpContext httpContext)
+        public async Task<JwtTokenResponse> RefreshAsync(HttpContext httpContext, string? refreshToken = null)
         {
-            await _refreshTokenService.RefreshTokenAsync(httpContext);
+            return await _refreshTokenService.RefreshTokenAsync(httpContext, refreshToken);
         }
 
         // Test Case Estimation:

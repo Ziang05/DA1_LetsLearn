@@ -65,8 +65,25 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
-                await _authService.RefreshAsync(HttpContext);
-                return Ok(new { message = "Access token refreshed" });
+                var tokens = await _authService.RefreshAsync(HttpContext);
+                return Ok(new { message = "Access token refreshed", data = tokens });
+            }
+            catch (Exception ex)
+            {
+                return Unauthorized(new { message = ex.Message });
+            }
+        }
+
+        [HttpPost("refresh/token")]
+        public async Task<IActionResult> RefreshWithToken([FromBody] RefreshTokenRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.RefreshToken))
+                return Unauthorized(new { message = "Refresh token is missing." });
+
+            try
+            {
+                var tokens = await _authService.RefreshAsync(HttpContext, request.RefreshToken);
+                return Ok(new { message = "Access token refreshed", data = tokens });
             }
             catch (Exception ex)
             {

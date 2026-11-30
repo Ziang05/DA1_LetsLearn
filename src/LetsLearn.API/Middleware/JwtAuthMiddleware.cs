@@ -22,6 +22,7 @@ namespace LetsLearn.API.Middleware
             "/auth/login",
             "/auth/signup",
             "/auth/refresh",
+            "/auth/refresh/token",
             "/auth/forgot-password",
             "/auth/reset-password",
             "/swagger",

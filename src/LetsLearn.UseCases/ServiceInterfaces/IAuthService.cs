@@ -12,7 +12,7 @@ namespace LetsLearn.UseCases.ServiceInterfaces
     {
         Task RegisterAsync(SignUpRequest request, HttpContext context);
         Task<JwtTokenResponse> LoginAsync(AuthRequest request, HttpContext context);
-        Task RefreshAsync(HttpContext httpContext);
+        Task<JwtTokenResponse> RefreshAsync(HttpContext httpContext, string? refreshToken = null);
         Task UpdatePasswordAsync(UpdatePassword request, Guid userId);
         void Logout(HttpContext context);
         Task SendForgotPasswordOtpAsync(ForgotPasswordRequest request);

@@ -18,6 +18,11 @@ namespace LetsLearn.UseCases.DTOs
         public string RefreshToken { get; set; } = string.Empty;
     }
 
+    public class RefreshTokenRequest
+    {
+        public string RefreshToken { get; set; } = string.Empty;
+    }
+
     public class SignUpRequest
     {
         public string Username { get; set; } = string.Empty;
