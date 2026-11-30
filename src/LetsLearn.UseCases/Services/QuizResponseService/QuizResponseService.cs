@@ -275,16 +275,6 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
             return ToDto(entity);
         }
 
-        private static Question CreateQuizQuestionSnapshot(TopicQuizQuestion topicQuestion) => new()
-        {
-            Id = topicQuestion.Id,
-            QuestionName = topicQuestion.QuestionName,
-            QuestionText = topicQuestion.QuestionText,
-            Type = topicQuestion.Type,
-            DefaultMark = topicQuestion.DefaultMark,
-            FeedbackOfTrue = topicQuestion.FeedbackOfTrue,
-            FeedbackOfFalse = topicQuestion.FeedbackOfFalse,
-            CorrectAnswer = topicQuestion.CorrectAnswer ?? false,
         private static DateTime AsUtc(DateTime value) => value.Kind switch
         {
             DateTimeKind.Utc => value,
@@ -310,6 +300,16 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
             return deadline;
         }
 
+        private static Question CreateQuizQuestionSnapshot(TopicQuizQuestion topicQuestion) => new()
+        {
+            Id = topicQuestion.Id,
+            QuestionName = topicQuestion.QuestionName,
+            QuestionText = topicQuestion.QuestionText,
+            Type = topicQuestion.Type,
+            DefaultMark = topicQuestion.DefaultMark,
+            FeedbackOfTrue = topicQuestion.FeedbackOfTrue,
+            FeedbackOfFalse = topicQuestion.FeedbackOfFalse,
+            CorrectAnswer = topicQuestion.CorrectAnswer ?? false,
             Multiple = topicQuestion.Multiple ?? false,
             Choices = topicQuestion.Choices.Select(choice => new QuestionChoice
             {
