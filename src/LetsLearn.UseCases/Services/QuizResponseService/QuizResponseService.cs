@@ -135,14 +135,27 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
             var quiz = await _unitOfWork.TopicQuizzes.GetWithQuestionsAsync(dto.TopicId)
                 ?? throw new KeyNotFoundException($"Quiz topic {dto.TopicId} not found.");
 
+            var now = DateTime.UtcNow;
+            if (quiz.Open.HasValue && now < AsUtc(quiz.Open.Value))
+                throw new ArgumentException("This quiz is not open yet.");
+            if (quiz.Close.HasValue && now >= AsUtc(quiz.Close.Value))
+                throw new ArgumentException("The quiz deadline has passed.");
+
+            var attempts = await _unitOfWork.QuizResponses.FindByTopicIdAndStudentIdAsync(dto.TopicId, studentId, ct);
+            if (attempts.Any(response => !string.Equals(response.Status, "Finished", StringComparison.OrdinalIgnoreCase)))
+                throw new ArgumentException("You already have a quiz attempt in progress.");
+
+            if (int.TryParse(quiz.AttemptAllowed, out var attemptLimit) && attemptLimit > 0 && attempts.Count >= attemptLimit)
+                throw new ArgumentException("You have used all allowed quiz attempts.");
+
             var entity = new QuizResponse
             {
                 Id = Guid.NewGuid(),
                 TopicId = dto.TopicId,
                 StudentId = studentId,
-                Status = dto.Data.Status,
-                StartedAt = dto.Data.StartedAt,
-                CompletedAt = dto.Data.CompletedAt,
+                Status = "In Progress",
+                StartedAt = now,
+                CompletedAt = null,
                 Answers = new List<QuizResponseAnswer>()
             };
 
@@ -219,9 +232,24 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
             var quiz = await _unitOfWork.TopicQuizzes.GetWithQuestionsAsync(entity.TopicId)
                 ?? throw new KeyNotFoundException($"Quiz topic {entity.TopicId} not found.");
 
-            entity.Status = dto.Data.Status;
-            entity.StartedAt = dto.Data.StartedAt;
-            entity.CompletedAt = dto.Data.CompletedAt;
+            if (string.Equals(entity.Status, "Finished", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("This quiz attempt has already been submitted.");
+
+            var now = DateTime.UtcNow;
+            var deadline = GetDeadline(quiz, entity.StartedAt);
+            if (deadline.HasValue && now >= deadline.Value)
+            {
+                // Keep the last answers saved before the deadline; do not accept a late payload.
+                entity.Status = "Finished";
+                entity.CompletedAt = deadline.Value;
+                await _unitOfWork.CommitAsync();
+                await _learningProgressService.MarkTopicCompletedAsync(entity.TopicId, studentId, "submit_quiz", ct);
+                return ToDto(entity);
+            }
+
+            var shouldFinish = string.Equals(dto.Data.Status, "Finished", StringComparison.OrdinalIgnoreCase);
+            entity.Status = shouldFinish ? "Finished" : "In Progress";
+            entity.CompletedAt = shouldFinish ? now : null;
 
             await _unitOfWork.QuizResponseAnswers.DeleteRangeAsync(entity.Answers);
             entity.Answers.Clear();
@@ -257,6 +285,31 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
             FeedbackOfTrue = topicQuestion.FeedbackOfTrue,
             FeedbackOfFalse = topicQuestion.FeedbackOfFalse,
             CorrectAnswer = topicQuestion.CorrectAnswer ?? false,
+        private static DateTime AsUtc(DateTime value) => value.Kind switch
+        {
+            DateTimeKind.Utc => value,
+            DateTimeKind.Local => value.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+        };
+
+        private static DateTime? GetDeadline(TopicQuiz quiz, DateTime? startedAt)
+        {
+            DateTime? deadline = quiz.Close.HasValue ? AsUtc(quiz.Close.Value) : null;
+            if (startedAt.HasValue && quiz.TimeLimit is > 0)
+            {
+                var unit = quiz.TimeLimitUnit?.Trim().ToLowerInvariant();
+                var duration = unit?.StartsWith("hour") == true
+                    ? TimeSpan.FromHours(quiz.TimeLimit.Value)
+                    : unit?.StartsWith("second") == true
+                        ? TimeSpan.FromSeconds(quiz.TimeLimit.Value)
+                        : TimeSpan.FromMinutes(quiz.TimeLimit.Value);
+                var timeLimitDeadline = AsUtc(startedAt.Value).Add(duration);
+                deadline = deadline.HasValue && deadline.Value < timeLimitDeadline ? deadline : timeLimitDeadline;
+            }
+
+            return deadline;
+        }
+
             Multiple = topicQuestion.Multiple ?? false,
             Choices = topicQuestion.Choices.Select(choice => new QuestionChoice
             {
