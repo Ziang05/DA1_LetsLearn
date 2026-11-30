@@ -42,12 +42,18 @@ namespace LetsLearn.UseCases.Services
         //      default (unsupported type): +1
         // - commit fails (DbUpdateException): +1
         // D = 9 => Minimum Test Cases = 10
-        public async Task<TopicResponse> CreateTopicAsync(CreateTopicRequest request, CancellationToken ct = default)
+        public async Task<TopicResponse> CreateTopicAsync(string courseId, CreateTopicRequest request, Guid requesterId, CancellationToken ct = default)
         {
             try
             {
                 if (request == null)
                     throw new ArgumentNullException(nameof(request));
+
+                var section = await _unitOfWork.Sections.GetByIdAsync(request.SectionId, ct)
+                    ?? throw new KeyNotFoundException("Section not found.");
+                if (!string.Equals(section.CourseId, courseId, StringComparison.Ordinal))
+                    throw new KeyNotFoundException("Section not found in this course.");
+                await EnsureCourseOwnerAsync(courseId, requesterId, ct);
 
                 _logger.LogInformation("Creating topic of type {Type} for section {SectionId}", request.Type, request.SectionId);
 
@@ -392,7 +398,7 @@ namespace LetsLearn.UseCases.Services
         // - commit fails: +1
         // - choices update logic (new choice or update or remove): +1
         // D = 11 => Minimum Test Cases = 12
-        public async Task<TopicResponse> UpdateTopicAsync(UpdateTopicRequest request, CancellationToken ct = default)
+        public async Task<TopicResponse> UpdateTopicAsync(string courseId, UpdateTopicRequest request, Guid requesterId, CancellationToken ct = default)
         {
             if (request == null)
                 throw new ArgumentNullException(nameof(request));
@@ -405,6 +411,10 @@ namespace LetsLearn.UseCases.Services
                 _logger.LogWarning("Topic {TopicId} not found.", request.Id);
                 throw new KeyNotFoundException("Topic not found.");
             }
+            var section = await _unitOfWork.Sections.GetByIdAsync(topic.SectionId, ct);
+            if (section == null || !string.Equals(section.CourseId, courseId, StringComparison.Ordinal))
+                throw new KeyNotFoundException("Topic not found in this course.");
+            await EnsureCourseOwnerAsync(courseId, requesterId, ct);
 
             // Cập nhật thông tin chung
             topic.Title = request.Title ?? topic.Title;
@@ -816,17 +826,30 @@ namespace LetsLearn.UseCases.Services
         // - link exists: +1
         // - default (unsupported type): +1
         // D = 8 => Minimum Test Cases = 9
-        public async Task<bool> DeleteTopicAsync(Guid id, CancellationToken ct = default)
+        public async Task<bool> DeleteTopicAsync(string courseId, Guid id, Guid requesterId, CancellationToken ct = default)
         {
-            var topic = await _unitOfWork.Topics.GetByIdAsync(id);
+            var topic = await _unitOfWork.Topics.GetByIdAsync(id, ct);
             if (topic == null)
             {
                 return false;
             }
 
+            var section = await _unitOfWork.Sections.GetByIdAsync(topic.SectionId, ct);
+            if (section == null || !string.Equals(section.CourseId, courseId, StringComparison.Ordinal))
+                return false;
+            await EnsureCourseOwnerAsync(courseId, requesterId, ct);
+
             await _unitOfWork.Topics.DeleteAsync(topic);
             await _unitOfWork.CommitAsync();
             return true;
+        }
+
+        private async Task EnsureCourseOwnerAsync(string courseId, Guid requesterId, CancellationToken ct)
+        {
+            var course = await _unitOfWork.Course.GetByIdAsync(courseId, ct)
+                ?? throw new KeyNotFoundException("Course not found.");
+            if (course.CreatorId != requesterId)
+                throw new UnauthorizedAccessException("Only the course owner can manage its topics.");
         }
 
         public async Task<bool> SaveMeetingHistoryAsync(Guid topicId, SaveMeetingHistoryRequest request, CancellationToken ct = default)

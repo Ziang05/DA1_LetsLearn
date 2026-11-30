@@ -22,8 +22,9 @@ namespace LetsLearn.UseCases.Services.SectionSer
             _uow = uow;
         }
 
-        public async Task<SectionResponse> CreateSectionAsync(CreateSectionRequest request, CancellationToken ct = default)
+        public async Task<SectionResponse> CreateSectionAsync(CreateSectionRequest request, Guid requesterId, CancellationToken ct = default)
         {
+            await EnsureCourseOwnerAsync(request.CourseId, requesterId, ct);
             var section = MapToSectionEntity(request);
             await _uow.Sections.AddAsync(section);
 
@@ -44,11 +45,12 @@ namespace LetsLearn.UseCases.Services.SectionSer
             return MapToSectionResponse(section);
         }
 
-        public async Task<SectionResponse> UpdateSectionAsync(UpdateSectionRequest request, CancellationToken ct = default)
+        public async Task<SectionResponse> UpdateSectionAsync(UpdateSectionRequest request, Guid requesterId, CancellationToken ct = default)
         {
             var tracked = await _uow.Sections.GetTrackedByIdAsync(request.Id, ct);
             if (tracked == null)
                 throw new KeyNotFoundException($"Section with id {request.Id} not found.");
+            await EnsureCourseOwnerAsync(tracked.CourseId, requesterId, ct);
 
             ApplySectionUpdate(request, tracked);
 
@@ -88,6 +90,26 @@ namespace LetsLearn.UseCases.Services.SectionSer
                           ?? throw new InvalidOperationException("Section update failed unexpectedly.");
 
             return MapToSectionResponse(updated);
+        }
+
+        public async Task DeleteSectionAsync(Guid sectionId, Guid requesterId, CancellationToken ct = default)
+        {
+            var tracked = await _uow.Sections.GetTrackedByIdAsync(sectionId, ct);
+            if (tracked == null)
+                throw new KeyNotFoundException($"Section with id {sectionId} not found.");
+            await EnsureCourseOwnerAsync(tracked.CourseId, requesterId, ct);
+
+            await _uow.Sections.DeleteAsync(tracked);
+            await _uow.CommitAsync();
+        }
+
+        private async Task EnsureCourseOwnerAsync(string courseId, Guid requesterId, CancellationToken ct)
+        {
+            var course = await _uow.Course.GetByIdAsync(courseId, ct);
+            if (course == null)
+                throw new KeyNotFoundException($"Course with id {courseId} not found.");
+            if (course.CreatorId != requesterId)
+                throw new UnauthorizedAccessException("Only the course owner can manage its sections.");
         }
 
         private static Section MapToSectionEntity(CreateSectionRequest req) => new()
