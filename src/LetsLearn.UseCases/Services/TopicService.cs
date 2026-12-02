@@ -300,7 +300,7 @@ namespace LetsLearn.UseCases.Services
         }
 
         // Public: called by controller when teacher clicks "Notify Students"
-        public async Task<int> NotifyStudentsAsync(Guid topicId, CancellationToken ct = default)
+        public async Task<int> NotifyStudentsAsync(Guid topicId, Guid requesterId, CancellationToken ct = default)
         {
             var topic = await _unitOfWork.Topics.GetByIdAsync(topicId);
             if (topic == null) throw new KeyNotFoundException("Topic not found.");
@@ -310,6 +310,8 @@ namespace LetsLearn.UseCases.Services
 
             var course = await _unitOfWork.Course.GetByIdAsync(section.CourseId);
             if (course == null) throw new KeyNotFoundException("Course not found.");
+            if (course.CreatorId != requesterId)
+                throw new UnauthorizedAccessException("Only the course owner can notify its students.");
 
             // Get open/close date from topic data
             DateTime? openDate = null;
@@ -852,10 +854,16 @@ namespace LetsLearn.UseCases.Services
                 throw new UnauthorizedAccessException("Only the course owner can manage its topics.");
         }
 
-        public async Task<bool> SaveMeetingHistoryAsync(Guid topicId, SaveMeetingHistoryRequest request, CancellationToken ct = default)
+        public async Task<bool> SaveMeetingHistoryAsync(Guid topicId, SaveMeetingHistoryRequest request, Guid requesterId, CancellationToken ct = default)
         {
             try 
             {
+                var topic = await _unitOfWork.Topics.GetByIdAsync(topicId, ct);
+                if (topic == null) return false;
+                var section = await _unitOfWork.Sections.GetByIdAsync(topic.SectionId, ct)
+                    ?? throw new KeyNotFoundException("Section not found.");
+                await EnsureCourseOwnerAsync(section.CourseId, requesterId, ct);
+
                 var meeting = await _unitOfWork.TopicMeetings.FindAsync(m => m.TopicId == topicId, ct);
                 if (!meeting.Any())
                 {

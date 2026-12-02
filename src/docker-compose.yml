@@ -14,8 +14,26 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ASPNETCORE_URLS=http://+:8080
-      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=letslearn;Username=postgres;Password=root;Minimum Pool Size=5;Maximum Pool Size=100;Timeout=30;
+      - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=letslearn;Username=postgres;Password=${POSTGRES_PASSWORD:-letslearn-local-only};Minimum Pool Size=5;Maximum Pool Size=100;Timeout=30;
       - ConnectionStrings__Redis=redis:6379
+      - Jwt__Secret=${JWT_SECRET:-letslearn-local-development-jwt-secret-rotate-before-deploy-0001}
+      - Cloudinary__CloudName=${CLOUDINARY_CLOUD_NAME:-}
+      - Cloudinary__ApiKey=${CLOUDINARY_API_KEY:-}
+      - Cloudinary__ApiSecret=${CLOUDINARY_API_SECRET:-}
+      - Smtp__Host=${SMTP_HOST:-smtp.gmail.com}
+      - Smtp__Port=${SMTP_PORT:-587}
+      - Smtp__Username=${SMTP_USERNAME:-}
+      - Smtp__Password=${SMTP_PASSWORD:-}
+      - Smtp__FromEmail=${SMTP_FROM_EMAIL:-}
+      - LiveKit__ApiKey=${LIVEKIT_API_KEY:-devkey}
+      - LiveKit__ApiSecret=${LIVEKIT_API_SECRET:-letslearn-local-development-livekit-secret}
+      - LiveKit__WsUrl=${LIVEKIT_WS_URL:-ws://localhost:7880}
+      - Vnpay__TmnCode=${VNPAY_TMN_CODE:-}
+      - Vnpay__HashSecret=${VNPAY_HASH_SECRET:-}
+      - Vnpay__ReturnUrl=${VNPAY_RETURN_URL:-http://localhost:8100/payments/vnpay-return}
+      - AI__ApiKey=${GEMINI_API_KEY:-}
+      - Cors__AllowedOrigins__0=${CORS_ORIGIN_0:-http://localhost:3000}
+      - Cors__AllowedOrigins__1=${CORS_ORIGIN_1:-http://localhost:8081}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
       - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
     networks:
@@ -27,7 +45,7 @@ services:
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: root
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-letslearn-local-only}
       POSTGRES_DB: letslearn
     ports:
       - "5432:5432"
@@ -72,7 +90,7 @@ services:
     image: livekit/livekit-server
     command: --dev --node-ip 0.0.0.0
     environment:
-      LIVEKIT_KEYS: "devkey: this_is_a_very_secret_key_123456789"
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-letslearn-local-development-livekit-secret}"
     ports:
       - "7880:7880"
       - "7881:7881"

@@ -80,6 +80,8 @@ builder.Services.AddSwaggerGen(c =>
 });
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+if (string.IsNullOrWhiteSpace(connectionString))
+    throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured.");
 
 builder.Services.AddDbContext<LetsLearnContext>(options =>
         options.UseNpgsql(connectionString));
@@ -161,8 +163,11 @@ builder.Services.AddHostedService<EmailSendingBackgroundService>();
 
 builder.Services.AddSingleton<CourseFactory>();
 
-var jwtSettings = builder.Configuration.GetSection("Jwt");
-var key = Encoding.UTF8.GetBytes(jwtSettings["Secret"]);
+var jwtSecret = builder.Configuration["Jwt:Secret"];
+if (string.IsNullOrWhiteSpace(jwtSecret) || Encoding.UTF8.GetByteCount(jwtSecret) < 32)
+    throw new InvalidOperationException("Jwt:Secret must be configured with at least 32 bytes. Use a secret manager or environment variable.");
+if (string.IsNullOrWhiteSpace(builder.Configuration["Jwt:Issuer"]))
+    throw new InvalidOperationException("Jwt:Issuer must be configured.");
 
 builder.Services.AddAuthentication(options =>
 {
@@ -176,12 +181,12 @@ builder.Services.AddAuthorization();
 
 builder.Services.AddCors(options =>
 {
+    var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>();
     options.AddPolicy("AllowFrontend",
-        builder => builder
-            .WithOrigins("http://localhost:4200", "http://localhost:3000", "http://localhost:3001")
+        policy => policy
+            .WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .SetIsOriginAllowed(origin => true)
             .AllowCredentials()); // AllowCredentials bắt buộc cho SignalR WebSocket
 });
 
@@ -193,49 +198,15 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
-//Only uncomment this if you want to auto apply migrations in dev environment
-await using (var scope = app.Services.CreateAsyncScope())
+// Apply migrations and development fixtures only in Development. Production schema
+// changes should be run explicitly by the deployment pipeline.
+if (app.Environment.IsDevelopment())
 {
+    await using var scope = app.Services.CreateAsyncScope();
     var services = scope.ServiceProvider;
     var dbContext = services.GetRequiredService<LetsLearnContext>();
     await dbContext.Database.MigrateAsync();
-
-    // Seed admin user
-    var authService = services.GetRequiredService<IAuthService>();
-    var userRepo = services.GetRequiredService<IUserRepository>();
-
-    var adminEmail = "admin@letslearn.com";
-    var existingAdmin = await userRepo.GetByEmailAsync(adminEmail);
-
-    if (existingAdmin == null)
-    {
-        var adminRequest = new SignUpRequest
-        {
-            Email = adminEmail,
-            Password = "admin",
-            Username = "admin",
-            Role = LetsLearn.Core.Shared.AppRoles.Admin
-        };
-
-        try
-        {
-            // Create a minimal HttpContext for the registration
-            var httpContext = new DefaultHttpContext();
-            await authService.RegisterAsync(adminRequest, httpContext);
-            Console.WriteLine("Admin user created successfully!");
-            Console.WriteLine($"Email: {adminEmail}");
-            Console.WriteLine("Password: admin");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Failed to create admin user: {ex.Message}");
-        }
-    }
-
-    if (app.Environment.IsDevelopment())
-    {
-        await DemoDataSeeder.SeedAsync(services, app.Logger);
-    }
+    await DemoDataSeeder.SeedAsync(services, app.Logger);
 }
 
 app.UseCors("AllowFrontend");

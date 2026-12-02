@@ -1,5 +1,13 @@
 # LetsLearn
 
+## Configuration and production safety
+
+Runtime credentials are not stored in `appsettings*.json`. Configure `ConnectionStrings__DefaultConnection` and a random `Jwt__Secret` of at least 32 bytes through a secret manager or environment variables. Configure `Cors__AllowedOrigins__0` (and additional indexed origins) with the exact HTTPS origins that host the web app. Local Docker Compose has development-only defaults; do not use those defaults in a deployed environment.
+
+Optional integrations need their own environment configuration: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `SMTP_*`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_WS_URL`, `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_RETURN_URL`, and `GEMINI_API_KEY`. Features that depend on an unconfigured integration return an unavailable/error response instead of using an embedded fallback credential.
+
+The API applies EF migrations and demo fixtures only in Development. Apply reviewed migrations explicitly in a deployment job using the Infrastructure project and API startup project. Public signup always creates a learner account; provision the first administrator through a trusted, audited operator workflow before enabling production administration. Any credentials previously committed to the repository history must be rotated at their providers; removing them from the current files does not erase Git history.
+
 ## Quiz Battle
 
 Quiz Battle lets learners compete on questions from a published course. The API owns the battle clock, validates answers, scores results, and sends SignalR notifications; clients reload the authoritative room state from the REST API after a notification.

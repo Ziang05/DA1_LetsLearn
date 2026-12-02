@@ -97,13 +97,18 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
-                // Note: Role update requires direct user modification
-                // This endpoint is simplified - implement user role update in service layer
-                return BadRequest(new { message = "Role update not implemented. Please add UpdateUserRoleAsync to IUserService." });
+                if (id == Guid.Parse(User.Claims.First(c => c.Type == "userID").Value) &&
+                    !string.Equals(request.Role, AppRoles.Admin, StringComparison.OrdinalIgnoreCase))
+                    return BadRequest(new { message = "You cannot remove your own admin role." });
+                return Ok(await _userService.UpdateRoleAsync(id, request.Role, ct));
             }
             catch (KeyNotFoundException)
             {
                 return NotFound(new { message = "User not found" });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
             }
             catch (Exception ex)
             {
@@ -183,8 +188,7 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
-                // Note: Toggle publish functionality not implemented in service layer
-                return BadRequest(new { message = "Toggle publish not implemented. Please add TogglePublishAsync to ICourseService." });
+                return Ok(await _courseService.SetPublishStatusAsync(id, request.IsPublished, ct));
             }
             catch (KeyNotFoundException)
             {

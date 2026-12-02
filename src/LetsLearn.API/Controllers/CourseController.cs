@@ -1,4 +1,4 @@
-using LetsLearn.Core.Entities;
+﻿using LetsLearn.Core.Entities;
 using LetsLearn.Core.Shared;
 using LetsLearn.UseCases.DTOs;
 using LetsLearn.UseCases.ServiceInterfaces;
@@ -60,15 +60,13 @@ namespace LetsLearn.API.Controllers
                 bool isStudent = course.Students != null && course.Students.Any(s => s.Id == userId);
 
                 if (!isTeacher && !isStudent)
-                {
-                     // Fallback check using work items if they are not explicitly in lists (edge case?)
-                     // Or just return Forbid if strictly not in lists.
-                     // Original code used GetAllWorksOfCourseAndUserAsync as access check.
-                     var userWorks = await _courseService.GetAllWorksOfCourseAndUserAsync(courseId, userId, null, null, null, ct);
-                     if (userWorks == null) return Forbid("Access denied to course");
-                     // If they have work, assume student if not teacher??
-                     isStudent = true; 
-                }
+                    return Forbid();
+
+                var meetingExists = course.Sections?.Any(section => section.Topics.Any(topic =>
+                    topic.Id.ToString().Equals(topicId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(topic.Type, "meeting", StringComparison.OrdinalIgnoreCase))) == true;
+                if (!meetingExists)
+                    return NotFound(new { message = "Meeting not found in this course." });
 
                 string role = isTeacher ? "teacher" : "student";
 
@@ -77,9 +75,11 @@ namespace LetsLearn.API.Controllers
                 string avatarUrl = user.Avatar ?? "";
 
                 // Generate LiveKit JWT token
-                var liveKitApiKey = _configuration["LiveKit:ApiKey"] ?? "devkey";
-                var liveKitApiSecret = _configuration["LiveKit:ApiSecret"] ?? "this_is_a_very_secret_key_123456789";
-                var liveKitWsUrl = _configuration["LiveKit:WsUrl"] ?? "ws://localhost:7880";
+                var liveKitApiKey = _configuration["LiveKit:ApiKey"];
+                var liveKitApiSecret = _configuration["LiveKit:ApiSecret"];
+                var liveKitWsUrl = _configuration["LiveKit:WsUrl"];
+                if (string.IsNullOrWhiteSpace(liveKitApiKey) || string.IsNullOrWhiteSpace(liveKitApiSecret) || string.IsNullOrWhiteSpace(liveKitWsUrl))
+                    return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = "Meeting service is not configured." });
 
                 // 3. Create Metadata
                 var metadata = new Dictionary<string, string>
@@ -111,11 +111,7 @@ namespace LetsLearn.API.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error generating meeting token for course {CourseId}, topic {TopicId}", courseId, topicId);
-                return BadRequest(new { 
-                    error = "Failed to generate meeting token",
-                    details = ex.Message,
-                    stack = ex.StackTrace // Tạm thời để debug
-                });
+                return Problem(statusCode: Microsoft.AspNetCore.Http.StatusCodes.Status500InternalServerError, title: "Failed to generate meeting token.");
             }
         }
 
@@ -168,6 +164,11 @@ namespace LetsLearn.API.Controllers
             {
                 if (userId.HasValue && userId.Value != Guid.Empty)
                 {
+                    var callerId = User.FindFirst("userID")?.Value;
+                    if (!Guid.TryParse(callerId, out var requesterId))
+                        return Unauthorized();
+                    if (userId.Value != requesterId && !User.IsInRole(AppRoles.Admin))
+                        return Forbid();
                     var coursesByUser = await _courseService.GetAllCoursesByUserIdAsync(userId.Value, ct);
                     return Ok(coursesByUser);
                 }
@@ -197,6 +198,11 @@ namespace LetsLearn.API.Controllers
             try
             {
                 var course = await _courseService.GetCourseByIdAsync(id, ct);
+                var callerId = User.FindFirst("userID")?.Value;
+                var isOwner = Guid.TryParse(callerId, out var requesterId) && requesterId == course.CreatorId;
+                var isEnrolled = Guid.TryParse(callerId, out requesterId) && course.Students?.Any(student => student.Id == requesterId) == true;
+                if (!course.IsPublished && !isOwner && !isEnrolled && !User.IsInRole(AppRoles.Admin))
+                    return NotFound(new { message = "Course not found." });
                 return Ok(course);
             }
             catch (KeyNotFoundException knfEx)

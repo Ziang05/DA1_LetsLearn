@@ -36,8 +36,8 @@ namespace LetsLearn.API.Middleware
         {
             _next = next;
             _logger = logger;
-            _secret = config["Jwt:Secret"] ?? "your-super-secret-key";
-            _issuer = config["Jwt:Issuer"] ?? "auth0";
+            _secret = config["Jwt:Secret"] ?? throw new InvalidOperationException("Jwt:Secret is not configured.");
+            _issuer = config["Jwt:Issuer"] ?? throw new InvalidOperationException("Jwt:Issuer is not configured.");
         }
 
         public async Task InvokeAsync(HttpContext context)
@@ -89,6 +89,12 @@ namespace LetsLearn.API.Middleware
                     }, out var validatedToken);
 
                     var jwtToken = (JwtSecurityToken)validatedToken;
+                    // Refresh tokens are valid JWTs too, but must never authorize API requests.
+                    if (!string.Equals(jwtToken.Claims.FirstOrDefault(c => c.Type == "typ")?.Value, "access", StringComparison.Ordinal))
+                    {
+                        await _next(context);
+                        return;
+                    }
                     var claims = jwtToken.Claims.Select(c =>
                     {
                         if (c.Type == "http://schemas.microsoft.com/ws/2008/06/identity/claims/role")

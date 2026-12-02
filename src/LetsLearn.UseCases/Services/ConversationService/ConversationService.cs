@@ -81,12 +81,15 @@ namespace LetsLearn.UseCases.Services.ConversationService
 
         private ConversationDTO MapToDTO(Conversation conversation)
         {
+            var isCourseGroup = conversation.User2Id == Guid.Empty || conversation.User2Id == conversation.Id;
             return new ConversationDTO
             {
                 Id = conversation.Id,
                 User1Id = conversation.User1Id,
                 User2Id = conversation.User2Id,
-                UpdatedAt = conversation.UpdatedAt
+                UpdatedAt = conversation.UpdatedAt,
+                Type = isCourseGroup ? "Group" : "Direct",
+                CourseId = isCourseGroup ? conversation.Id.ToString() : null
             };
         }
     }

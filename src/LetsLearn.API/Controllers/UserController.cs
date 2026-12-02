@@ -49,8 +49,19 @@ namespace LetsLearn.API.Controllers
         [HttpGet("{id:guid}")]
         public async Task<IActionResult> GetUserInformation(Guid id, CancellationToken ct)
         {
-            var user = await _userService.GetByIdAsync(id, ct);
-            return Ok(user);
+            var callerId = Guid.Parse(User.Claims.First(c => c.Type == "userID").Value);
+            if (callerId != id && !User.IsInRole(AppRoles.Admin) && !User.IsInRole(AppRoles.Teacher))
+                return Forbid();
+
+            try
+            {
+                var user = await _userService.GetByIdAsync(id, ct);
+                return Ok(user);
+            }
+            catch (KeyNotFoundException)
+            {
+                return NotFound();
+            }
         }
 
         [HttpGet("work")]

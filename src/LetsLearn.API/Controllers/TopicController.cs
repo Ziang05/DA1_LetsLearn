@@ -255,9 +255,10 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                if (!User.IsInRole("Teacher")) return Forbid();
                 _logger.LogInformation("Saving meeting history for topic {TopicId} in course {CourseId}", id, courseId);
 
-                var result = await _topicService.SaveMeetingHistoryAsync(id, request, ct);
+                var result = await _topicService.SaveMeetingHistoryAsync(id, request, GetUserId(), ct);
                 if (!result)
                 {
                     _logger.LogWarning("Topic meeting {TopicId} not found", id);
@@ -284,15 +285,20 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                if (!User.IsInRole("Teacher")) return Forbid();
                 _logger.LogInformation("Sending student notifications for topic {TopicId} in course {CourseId}", id, courseId);
 
-                var count = await _topicService.NotifyStudentsAsync(id, ct);
+                var count = await _topicService.NotifyStudentsAsync(id, GetUserId(), ct);
 
                 return Ok(new { message = $"Notification sent to {count} student(s).", count });
             }
             catch (KeyNotFoundException)
             {
                 return NotFound(new { message = "Topic not found." });
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
             }
             catch (Exception ex)
             {

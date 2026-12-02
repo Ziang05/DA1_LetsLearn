@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using LetsLearn.UseCases.Services.Auth;
+using LetsLearn.Core.Shared;
 
 namespace LetsLearn.API.Controllers
 {
@@ -25,6 +26,8 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                // Public self-registration must never allow client-controlled privilege assignment.
+                request.Role = AppRoles.Student;
                 await _authService.RegisterAsync(request, HttpContext);
                 return Ok(new { message = "Successfully registered" });
             }

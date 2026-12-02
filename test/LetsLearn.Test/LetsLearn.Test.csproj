@@ -26,6 +26,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\LetsLearn.UseCases\LetsLearn.UseCases.csproj" />
     <ProjectReference Include="..\..\src\LetsLearn.Core\LetsLearn.Core.csproj" />
+    <ProjectReference Include="..\..\src\LetsLearn.API\LetsLearn.API.csproj" />
   </ItemGroup>
 
   <ItemGroup>
