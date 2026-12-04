@@ -14,6 +14,7 @@ services:
     environment:
       - ASPNETCORE_ENVIRONMENT=Development
       - ASPNETCORE_URLS=http://+:8080
+      - DemoData__Enabled=${DEMO_DATA_ENABLED:-false}
       - ConnectionStrings__DefaultConnection=Host=postgres;Port=5432;Database=letslearn;Username=postgres;Password=${POSTGRES_PASSWORD:-letslearn-local-only};Minimum Pool Size=5;Maximum Pool Size=100;Timeout=30;
       - ConnectionStrings__Redis=redis:6379
       - Jwt__Secret=${JWT_SECRET:-letslearn-local-development-jwt-secret-rotate-before-deploy-0001}

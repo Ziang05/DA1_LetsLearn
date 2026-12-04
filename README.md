@@ -6,7 +6,9 @@ Runtime credentials are not stored in `appsettings*.json`. Configure `Connection
 
 Optional integrations need their own environment configuration: `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `SMTP_*`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_WS_URL`, `VNPAY_TMN_CODE`, `VNPAY_HASH_SECRET`, `VNPAY_RETURN_URL`, and `GEMINI_API_KEY`. Features that depend on an unconfigured integration return an unavailable/error response instead of using an embedded fallback credential.
 
-The API applies EF migrations and demo fixtures only in Development. Apply reviewed migrations explicitly in a deployment job using the Infrastructure project and API startup project. Public signup always creates a learner account; provision the first administrator through a trusted, audited operator workflow before enabling production administration. Any credentials previously committed to the repository history must be rotated at their providers; removing them from the current files does not erase Git history.
+For local Docker Compose, put `POSTGRES_PASSWORD` in `src/.env` using the password already stored in your PostgreSQL volume. This file is excluded from Git and Docker build contexts. Changing `POSTGRES_PASSWORD` does not change the password in an existing database volume.
+
+The API applies EF migrations only in Development. Demo fixtures are disabled by default; opt in with `DEMO_DATA_ENABLED=true` for Docker Compose or `DemoData__Enabled=true` for a native Development process. Apply reviewed migrations explicitly in a deployment job using the Infrastructure project and API startup project. Public signup always creates a learner account; provision the first administrator through a trusted, audited operator workflow before enabling production administration. Any credentials previously committed to the repository history must be rotated at their providers; removing them from the current files does not erase Git history.
 
 ## Quiz Battle
 

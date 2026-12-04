@@ -198,7 +198,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
-// Apply migrations and development fixtures only in Development. Production schema
+// Apply migrations and optional development fixtures only in Development. Production schema
 // changes should be run explicitly by the deployment pipeline.
 if (app.Environment.IsDevelopment())
 {
@@ -206,7 +206,8 @@ if (app.Environment.IsDevelopment())
     var services = scope.ServiceProvider;
     var dbContext = services.GetRequiredService<LetsLearnContext>();
     await dbContext.Database.MigrateAsync();
-    await DemoDataSeeder.SeedAsync(services, app.Logger);
+    if (builder.Configuration.GetValue<bool>("DemoData:Enabled"))
+        await DemoDataSeeder.SeedAsync(services, app.Logger);
 }
 
 app.UseCors("AllowFrontend");
