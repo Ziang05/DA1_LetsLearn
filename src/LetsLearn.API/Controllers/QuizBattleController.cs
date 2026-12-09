@@ -28,8 +28,8 @@ public sealed class QuizBattleController(QuizBattleService service) : Controller
         await Execute(() => service.EndEarlyAsync(id, UserId(), ct));
 
     [HttpPost("{id:guid}/advance")]
-    public async Task<IActionResult> Advance(Guid id, CancellationToken ct) =>
-        await Execute(() => service.AdvanceAsync(id, UserId(), ct));
+    public async Task<IActionResult> Advance(Guid id, [FromBody] BattleAdvanceRequest request, CancellationToken ct) =>
+        await Execute(() => service.AdvanceAsync(id, UserId(), request.ExpectedQuestionIndex, ct));
 
     [HttpPost("{id:guid}/rematch")]
     public async Task<IActionResult> Rematch(Guid id, CancellationToken ct) =>
