@@ -33,6 +33,7 @@ services:
       - Vnpay__HashSecret=${VNPAY_HASH_SECRET:-}
       - Vnpay__ReturnUrl=${VNPAY_RETURN_URL:-http://localhost:8100/payments/vnpay-return}
       - AI__ApiKey=${GEMINI_API_KEY:-}
+      - AIGrading__Extraction__OcrEnabled=true
       - Cors__AllowedOrigins__0=${CORS_ORIGIN_0:-http://localhost:3000}
       - Cors__AllowedOrigins__1=${CORS_ORIGIN_1:-http://localhost:8081}
       - OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18889
