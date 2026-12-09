@@ -59,33 +59,6 @@ public sealed class AssignmentGradingResultValidatorTests
     }
 
     [Fact]
-    public void RejectsEvidenceQuotedFromADifferentDocument()
-    {
-        var sourceA = Guid.NewGuid();
-        var sourceB = Guid.NewGuid();
-        var documentA = Guid.NewGuid();
-        var documentB = Guid.NewGuid();
-        var segments = new[]
-        {
-            new AssignmentExtractionSegment { SourceId = sourceA, DocumentId = documentA, RelativePath = "BaiNop.zip/A.txt", FileType = "txt", Text = "Unique quote." },
-            new AssignmentExtractionSegment { SourceId = sourceB, DocumentId = documentB, RelativePath = "BaiNop.zip/B.txt", FileType = "txt", Text = "Different file." }
-        };
-        var json = JsonSerializer.Serialize(new
-        {
-            criterionResults = new object[]
-            {
-                new { criterionId = _firstCriterionId, score = 3m, feedback = "Evidence", evidence = new[] { new { quote = "Unique quote.", page = (int?)null, sourceId = sourceB, documentId = documentB, relativePath = "BaiNop.zip/B.txt" } } },
-                new { criterionId = _secondCriterionId, score = 5m, feedback = "Reasoning", evidence = Array.Empty<object>() }
-            },
-            summaryFeedback = "Overall feedback", strengths = new[] { "Good" }, improvements = new[] { "More detail" }, studySuggestions = new[] { "Review" }
-        });
-
-        var error = Assert.Throws<AssignmentGradingException>(() => _validator.Validate(json, "Unique quote. Different file.", CreateRubric(), segments));
-
-        Assert.Equal("evidence_source_mismatch", error.Code);
-    }
-
-    [Fact]
     public void RejectsDuplicateCriterionIds()
     {
         var json = CreateJson(

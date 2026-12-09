@@ -49,12 +49,6 @@ namespace LetsLearn.UseCases.DTOs
         public string? Quote { get; init; }
         [JsonPropertyName("page")]
         public int? Page { get; init; }
-        [JsonPropertyName("sourceId")]
-        public Guid? SourceId { get; init; }
-        [JsonPropertyName("documentId")]
-        public Guid? DocumentId { get; init; }
-        [JsonPropertyName("relativePath")]
-        public string? RelativePath { get; init; }
     }
 
     public sealed class ValidatedAssignmentGrade
