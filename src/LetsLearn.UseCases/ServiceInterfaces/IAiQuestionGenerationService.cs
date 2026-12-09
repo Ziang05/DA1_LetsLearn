@@ -23,8 +23,7 @@ namespace LetsLearn.UseCases.ServiceInterfaces
     {
         Task<AssignmentSubmissionSnapshot> ExtractAsync(
             LetsLearn.Core.Entities.AssignmentResponse submission,
-            CancellationToken ct = default,
-            Func<AssignmentExtractionProgress, CancellationToken, Task>? progress = null);
+            CancellationToken ct = default);
     }
 
     public interface IAssignmentGradingService

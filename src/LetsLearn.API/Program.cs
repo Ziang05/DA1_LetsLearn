@@ -133,7 +133,6 @@ builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IMediaService, MediaService>();
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.AddScoped<IDocumentTextExtractor, DocumentTextExtractor>();
-builder.Services.AddSingleton<IAssignmentPdfOcrProvider, TesseractAssignmentPdfOcrProvider>();
 builder.Services.AddHttpClient("AssignmentSubmissionStorage")
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
     {

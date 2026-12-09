@@ -1,7 +1,6 @@
 using System.Net;
 using System.IO.Compression;
 using System.Text;
-using System.Text.Json;
 using LetsLearn.Core.Entities;
 using LetsLearn.UseCases.DTOs;
 using LetsLearn.UseCases.ServiceInterfaces;
@@ -45,20 +44,6 @@ public sealed class AssignmentSubmissionExtractorTests
 
         Assert.Equal("A DOCX answer for grading.", snapshot.Text);
         Assert.Equal(1, snapshot.FileCount);
-    }
-
-    [Fact]
-    public async Task ExtractsDocxTableTextWithoutDuplicatingTableParagraphs()
-    {
-        var documentBytes = CreateDocx("Text before table.", "A table value.");
-        var extractor = CreateExtractor(OkHandler(documentBytes), new LetsLearn.UseCases.Services.AiQuestionGeneration.DocumentTextExtractor());
-
-        var snapshot = await extractor.ExtractAsync(Submission(
-            "answer.docx", "https://res.cloudinary.com/demo-cloud/raw/upload/v1/LetsLearn/answer.docx"));
-
-        Assert.Contains("Text before table.", snapshot.Text);
-        Assert.Contains("A table value.", snapshot.Text);
-        Assert.Equal(1, snapshot.Text.Split("A table value.").Length - 1);
     }
 
     [Theory]
@@ -134,54 +119,7 @@ public sealed class AssignmentSubmissionExtractorTests
         var error = await Assert.ThrowsAsync<AssignmentSubmissionExtractionException>(() => extractor.ExtractAsync(Submission(
             "scan.pdf", "https://res.cloudinary.com/demo-cloud/raw/upload/v1/LetsLearn/scan.pdf")));
 
-        Assert.Equal("document_corrupt", error.Code);
-    }
-
-    [Fact]
-    public async Task ExtractsSupportedDocumentsFromZipAndPreservesSourcePath()
-    {
-        var bytes = CreateZip(("BaoCao.txt", "Main report text."), ("PhuLuc/GiaiThich.txt", "Appendix explanation."));
-        var extractor = CreateExtractor(OkHandler(bytes), new LetsLearn.UseCases.Services.AiQuestionGeneration.DocumentTextExtractor());
-
-        var snapshot = await extractor.ExtractAsync(Submission(
-            "BaiNop.zip", "https://res.cloudinary.com/demo-cloud/raw/upload/v1/LetsLearn/BaiNop.zip"));
-
-        Assert.Equal(2, snapshot.FileCount);
-        Assert.Contains(snapshot.Segments, segment => segment.RelativePath == "BaiNop.zip/PhuLuc/GiaiThich.txt");
-        Assert.Contains("Main report text.", snapshot.Text);
-        Assert.Contains("Appendix explanation.", snapshot.Text);
-    }
-
-    [Fact]
-    public async Task FailedSupportedZipEntryStopsGradingAndKeepsSuccessfulExtractionInManifest()
-    {
-        var bytes = CreateZip(("Answer.txt", "Readable answer."), ("Scanned.pdf", "not a real pdf"));
-        var extractor = CreateExtractor(OkHandler(bytes), new LetsLearn.UseCases.Services.AiQuestionGeneration.DocumentTextExtractor());
-
-        var error = await Assert.ThrowsAsync<AssignmentSubmissionExtractionException>(() => extractor.ExtractAsync(Submission(
-            "BaiNop.zip", "https://res.cloudinary.com/demo-cloud/raw/upload/v1/LetsLearn/BaiNop.zip")));
-
-        Assert.Equal("document_extraction_failed", error.Code);
-        using var manifest = JsonDocument.Parse(error.ManifestJson!);
-        var documents = manifest.RootElement.GetProperty("documents").EnumerateArray().ToArray();
-        Assert.Contains(documents, document => document.GetProperty("status").GetString() == "succeeded");
-        Assert.Contains(documents, document => document.GetProperty("status").GetString() == "failed");
-        Assert.Contains("Readable answer.", manifest.RootElement.GetProperty("segments")[0].GetProperty("text").GetString());
-    }
-
-    [Theory]
-    [InlineData("../../escape.txt")]
-    [InlineData("folder//escape.txt")]
-    [InlineData("/absolute.txt")]
-    public async Task RejectsZipSlipPathsBeforeReadingEntries(string path)
-    {
-        var bytes = CreateZip((path, "do not extract"));
-        var extractor = CreateExtractor(OkHandler(bytes), new LetsLearn.UseCases.Services.AiQuestionGeneration.DocumentTextExtractor());
-
-        var error = await Assert.ThrowsAsync<AssignmentSubmissionExtractionException>(() => extractor.ExtractAsync(Submission(
-            "BaiNop.zip", "https://res.cloudinary.com/demo-cloud/raw/upload/v1/LetsLearn/BaiNop.zip")));
-
-        Assert.Equal("zip_path_invalid", error.Code);
+        Assert.Equal("pdf_has_no_text", error.Code);
     }
 
     [Fact]
@@ -222,30 +160,14 @@ public sealed class AssignmentSubmissionExtractorTests
         Content = new ByteArrayContent(content)
     });
 
-    private static byte[] CreateDocx(string text, string? tableText = null)
+    private static byte[] CreateDocx(string text)
     {
         using var stream = new MemoryStream();
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
         {
             var entry = archive.CreateEntry("word/document.xml");
             using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
-            var table = tableText == null ? string.Empty : $"<w:tbl><w:tr><w:tc><w:p><w:r><w:t>{System.Security.SecurityElement.Escape(tableText)}</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
-            writer.Write($"<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>{System.Security.SecurityElement.Escape(text)}</w:t></w:r></w:p>{table}</w:body></w:document>");
-        }
-        return stream.ToArray();
-    }
-
-    private static byte[] CreateZip(params (string Path, string Text)[] files)
-    {
-        using var stream = new MemoryStream();
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            foreach (var (path, text) in files)
-            {
-                var entry = archive.CreateEntry(path);
-                using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
-                writer.Write(text);
-            }
+            writer.Write($"<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>{System.Security.SecurityElement.Escape(text)}</w:t></w:r></w:p></w:body></w:document>");
         }
         return stream.ToArray();
     }

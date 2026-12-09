@@ -2,11 +2,6 @@
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS base
 WORKDIR /app
 
-# Local OCR dependencies: student documents are never sent to a hosted OCR vendor.
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    poppler-utils tesseract-ocr tesseract-ocr-eng tesseract-ocr-vie \
-    && rm -rf /var/lib/apt/lists/*
-
 # Expose API port
 EXPOSE 8080
 
