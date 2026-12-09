@@ -20,5 +20,6 @@ namespace LetsLearn.Core.Interfaces
         Task<int> MarkProcessingJobStaleAsync(Guid jobId, Guid leaseToken, DateTime staleAt, CancellationToken ct = default);
         Task<int> SetProcessingJobFailureAsync(Guid jobId, Guid leaseToken, bool retry, string errorCode, string errorMessage, DateTime now, DateTime nextAttemptAt, CancellationToken ct = default);
         Task<int> SetProcessingSnapshotAsync(Guid jobId, Guid leaseToken, string submissionText, string submissionHash, string inputHash, CancellationToken ct = default);
+        Task<int> UpdateProcessingProgressAsync(Guid jobId, Guid leaseToken, string stage, string? extractionManifestJson, DateTime leaseExpiresAt, CancellationToken ct = default);
     }
 }
