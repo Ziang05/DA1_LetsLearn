@@ -180,7 +180,6 @@ namespace LetsLearn.Infrastructure.Repository
                     .SetProperty(job => job.ErrorCode, "worker_lease_expired")
                     .SetProperty(job => job.ErrorMessage, "Worker bị dừng khi đang xử lý; job đã hết số lần thử.")
                     .SetProperty(job => job.CompletedAt, now)
-                    .SetProperty(job => job.ProcessingStage, "failed")
                     .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
                     .SetProperty(job => job.LeaseToken, (Guid?)null), ct);
 
@@ -190,7 +189,6 @@ namespace LetsLearn.Infrastructure.Repository
                     && job.Attempt < maxAttempts)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(job => job.Status, AiAssignmentGradingJobStatuses.Queued)
-                    .SetProperty(job => job.ProcessingStage, "queued")
                     .SetProperty(job => job.ErrorCode, "worker_lease_expired")
                     .SetProperty(job => job.ErrorMessage, "Worker bị dừng khi đang xử lý; job được đưa lại vào hàng đợi.")
                     .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
@@ -207,7 +205,6 @@ namespace LetsLearn.Infrastructure.Repository
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(job => job.Status, AiAssignmentGradingJobStatuses.Succeeded)
                     .SetProperty(job => job.CompletedAt, completedAt)
-                    .SetProperty(job => job.ProcessingStage, "completed")
                     .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
                     .SetProperty(job => job.LeaseToken, (Guid?)null)
                     .SetProperty(job => job.ErrorCode, (string?)null)
@@ -232,23 +229,6 @@ namespace LetsLearn.Infrastructure.Repository
                     .SetProperty(job => job.InputHash, inputHash), ct);
         }
 
-        public Task<int> UpdateProcessingProgressAsync(
-            Guid jobId, Guid leaseToken, string stage, string? extractionManifestJson, DateTime leaseExpiresAt, CancellationToken ct = default)
-        {
-            var persistedStage = stage.Length <= 240 ? stage : stage.Substring(0, 240);
-            var query = _dbSet.Where(job => job.Id == jobId
-                && job.Status == AiAssignmentGradingJobStatuses.Processing
-                && job.LeaseToken == leaseToken);
-            return extractionManifestJson == null
-                ? query.ExecuteUpdateAsync(setters => setters
-                    .SetProperty(job => job.ProcessingStage, persistedStage)
-                    .SetProperty(job => job.LeaseExpiresAt, leaseExpiresAt), ct)
-                : query.ExecuteUpdateAsync(setters => setters
-                    .SetProperty(job => job.ProcessingStage, persistedStage)
-                    .SetProperty(job => job.ExtractionManifestJson, extractionManifestJson)
-                    .SetProperty(job => job.LeaseExpiresAt, leaseExpiresAt), ct);
-        }
-
         public Task<int> MarkProcessingJobStaleAsync(Guid jobId, Guid leaseToken, DateTime staleAt, CancellationToken ct = default)
         {
             return _dbSet
@@ -257,7 +237,6 @@ namespace LetsLearn.Infrastructure.Repository
                     && job.LeaseToken == leaseToken)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(job => job.Status, AiAssignmentGradingJobStatuses.Stale)
-                    .SetProperty(job => job.ProcessingStage, "stale")
                     .SetProperty(job => job.CompletedAt, staleAt)
                     .SetProperty(job => job.LeaseExpiresAt, (DateTime?)null)
                     .SetProperty(job => job.LeaseToken, (Guid?)null), ct);
@@ -274,14 +253,12 @@ namespace LetsLearn.Infrastructure.Repository
             CancellationToken ct = default)
         {
             var status = retry ? AiAssignmentGradingJobStatuses.Queued : AiAssignmentGradingJobStatuses.Failed;
-            var stage = retry ? "queued" : "failed";
             return _dbSet
                 .Where(job => job.Id == jobId
                     && job.Status == AiAssignmentGradingJobStatuses.Processing
                     && job.LeaseToken == leaseToken)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(job => job.Status, status)
-                    .SetProperty(job => job.ProcessingStage, stage)
                     .SetProperty(job => job.ErrorCode, errorCode)
                     .SetProperty(job => job.ErrorMessage, errorMessage)
                     .SetProperty(job => job.CompletedAt, retry ? (DateTime?)null : now)

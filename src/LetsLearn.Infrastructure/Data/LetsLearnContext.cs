@@ -228,8 +228,6 @@ namespace LetsLearn.Infrastructure.Data
                 entity.Property(job => job.InputHash).HasMaxLength(64).IsRequired();
                 entity.Property(job => job.RequestHash).HasMaxLength(64).IsRequired();
                 entity.Property(job => job.SubmissionTextSnapshot).HasColumnType("text").IsRequired();
-                entity.Property(job => job.ExtractionManifestJson).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb").IsRequired();
-                entity.Property(job => job.ProcessingStage).HasMaxLength(240).HasDefaultValue("queued").IsRequired();
                 entity.Property(job => job.AssignmentDescriptionSnapshot).HasColumnType("text").IsRequired();
                 entity.Property(job => job.PromptVersion).HasMaxLength(50).IsRequired();
                 entity.Property(job => job.Model).HasMaxLength(200).IsRequired();

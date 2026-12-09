@@ -49,8 +49,6 @@ namespace LetsLearn.UseCases.DTOs
         public DateTime CreatedAt { get; init; }
         public DateTime? StartedAt { get; init; }
         public DateTime? CompletedAt { get; init; }
-        public string ProcessingStage { get; init; } = "queued";
-        public JsonElement ExtractionManifest { get; init; }
         public AiAssignmentGradeDraftResponse? Draft { get; init; }
     }
 

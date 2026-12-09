@@ -480,8 +480,6 @@ namespace LetsLearn.UseCases.Services.AiAssignmentGrading
             CreatedAt = job.CreatedAt,
             StartedAt = job.StartedAt,
             CompletedAt = job.CompletedAt,
-            ProcessingStage = job.ProcessingStage,
-            ExtractionManifest = ParseJson(job.ExtractionManifestJson),
             Draft = job.Draft == null ? null : MapDraft(job.Draft)
         };
 

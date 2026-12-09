@@ -47,8 +47,6 @@ namespace LetsLearn.Core.Entities
         public Guid RubricId { get; set; }
         public int RubricVersion { get; set; }
         public string SubmissionTextSnapshot { get; set; } = string.Empty;
-        public string ExtractionManifestJson { get; set; } = "[]";
-        public string ProcessingStage { get; set; } = "queued";
         public string AssignmentDescriptionSnapshot { get; set; } = string.Empty;
         public string SubmissionHash { get; set; } = string.Empty;
         public string InputHash { get; set; } = string.Empty;
