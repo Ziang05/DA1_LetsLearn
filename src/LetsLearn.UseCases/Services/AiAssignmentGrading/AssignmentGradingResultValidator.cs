@@ -22,13 +22,14 @@ namespace LetsLearn.UseCases.Services.AiAssignmentGrading
         };
         private static readonly HashSet<string> EvidenceProperties = new(StringComparer.Ordinal)
         {
-            "quote", "page"
+            "quote", "page", "sourceId", "documentId", "relativePath"
         };
 
         public ValidatedAssignmentGrade Validate(
             string? json,
             string normalizedSubmissionText,
-            AssignmentRubric rubric)
+            AssignmentRubric rubric,
+            IReadOnlyList<AssignmentExtractionSegment>? sourceSegments = null)
         {
             ArgumentNullException.ThrowIfNull(normalizedSubmissionText);
             ArgumentNullException.ThrowIfNull(rubric);
@@ -58,7 +59,7 @@ namespace LetsLearn.UseCases.Services.AiAssignmentGrading
                     {
                         foreach (var item in evidence.EnumerateArray())
                         {
-                            ValidateObjectShape(item, EvidenceProperties, "evidence");
+                            ValidateObjectShape(item, EvidenceProperties, "evidence", requiredProperties: new HashSet<string>(StringComparer.Ordinal) { "quote", "page" });
                         }
                     }
                 }
@@ -111,7 +112,20 @@ namespace LetsLearn.UseCases.Services.AiAssignmentGrading
                 foreach (var evidence in item.Evidence)
                 {
                     ValidateText(evidence.Quote, "evidence quote", 1000, required: true);
-                    if (!normalizedSubmissionText.Contains(evidence.Quote!, StringComparison.Ordinal))
+                    if (sourceSegments is { Count: > 0 })
+                    {
+                        if (evidence.SourceId is null || evidence.DocumentId is null || string.IsNullOrWhiteSpace(evidence.RelativePath))
+                            throw InvalidResult("invalid_evidence_source", "Evidence phải chỉ rõ tệp nguồn và đường dẫn.");
+                        var source = sourceSegments.Where(segment => segment.SourceId == evidence.SourceId
+                            && segment.DocumentId == evidence.DocumentId
+                            && string.Equals(segment.RelativePath, evidence.RelativePath, StringComparison.Ordinal)
+                            && (segment.FileType != "pdf" || evidence.Page != null)
+                            && (evidence.Page == null || segment.PageNumber == evidence.Page))
+                            .ToList();
+                        if (source.Count == 0 || !source.Any(segment => segment.Text.Contains(evidence.Quote!, StringComparison.Ordinal)))
+                            throw InvalidResult("evidence_source_mismatch", "Evidence không tồn tại trong đúng tệp hoặc trang nguồn đã viện dẫn.");
+                    }
+                    else if (!normalizedSubmissionText.Contains(evidence.Quote!, StringComparison.Ordinal))
                     {
                         throw InvalidResult("evidence_not_in_submission", "Evidence quote không xuất hiện nguyên văn trong bài nộp đã chuẩn hóa.");
                     }
@@ -141,7 +155,7 @@ namespace LetsLearn.UseCases.Services.AiAssignmentGrading
             };
         }
 
-        private static void ValidateObjectShape(JsonElement element, HashSet<string> allowedProperties, string objectName)
+        private static void ValidateObjectShape(JsonElement element, HashSet<string> allowedProperties, string objectName, HashSet<string>? requiredProperties = null)
         {
             if (element.ValueKind != JsonValueKind.Object)
             {
@@ -156,7 +170,7 @@ namespace LetsLearn.UseCases.Services.AiAssignmentGrading
                     throw InvalidResult("invalid_result_schema", $"{objectName} có field lạ hoặc bị lặp: {property.Name}.");
                 }
             }
-            if (allowedProperties.Any(property => !seen.Contains(property)))
+            if ((requiredProperties ?? allowedProperties).Any(property => !seen.Contains(property)))
             {
                 throw InvalidResult("invalid_result_schema", $"{objectName} thiếu field bắt buộc.");
             }
