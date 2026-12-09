@@ -57,7 +57,7 @@ namespace LetsLearn.UseCases.Services.AiQuestionGeneration
             var blocks = new List<ExtractedDocumentBlock>();
             string? currentHeading = null;
 
-            foreach (var paragraph in xml.Descendants(ns + "p"))
+            foreach (var paragraph in xml.Descendants(ns + "p").Where(paragraph => !paragraph.Ancestors(ns + "tbl").Any()))
             {
                 var text = string.Join(" ", paragraph.Descendants(ns + "t").Select(t => t.Value)).Trim();
                 if (string.IsNullOrWhiteSpace(text))
