@@ -15,16 +15,19 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly ILearningProgressService _learningProgressService;
+        private readonly ICourseFinalExamService? _courseFinalExamService;
 
         public QuizResponseService(
             IUnitOfWork unitOfWork,
-            ILearningProgressService learningProgressService)
+            ILearningProgressService learningProgressService,
+            ICourseFinalExamService? courseFinalExamService = null)
         {
             _unitOfWork = unitOfWork;
             _learningProgressService = learningProgressService;
+            _courseFinalExamService = courseFinalExamService;
         }
 
-        private QuizResponseDTO ToDto(QuizResponse entity)
+        private QuizResponseDTO ToDto(QuizResponse entity, bool hideAnswerKey = false)
         {
             return new QuizResponseDTO
             {
@@ -42,7 +45,7 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                         return new QuizResponseAnswerDTO
                         {
                             TopicQuizQuestionId = questionEntity.Id,
-                            Question = CreateQuestionDTO(questionEntity),
+                            Question = CreateQuestionDTO(questionEntity, hideAnswerKey),
                             Answer = a.Answer,
                             Mark = a.Mark
                         };
@@ -51,7 +54,7 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
             };
         }
 
-        private QuestionDTO CreateQuestionDTO(Question questionEntity)
+        private QuestionDTO CreateQuestionDTO(Question questionEntity, bool hideAnswerKey = false)
         {
             var questionDto = new QuestionDTO
             {
@@ -74,8 +77,8 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                         {
                             Id = c.Id.ToString(),
                             Text = c.Text,
-                            GradePercent = c.GradePercent,
-                            Feedback = c.Feedback
+                            GradePercent = hideAnswerKey ? null : c.GradePercent,
+                            Feedback = hideAnswerKey ? null : c.Feedback
                         }).ToList() ?? new List<QuestionChoiceDTO>()
                     };
                     break;
@@ -85,9 +88,9 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                 case "boolean":
                     questionDto.Data = new QuestionDataDTO
                     {
-                        CorrectAnswer = questionEntity.CorrectAnswer,
-                        FeedbackOfTrue = questionEntity.FeedbackOfTrue,
-                        FeedbackOfFalse = questionEntity.FeedbackOfFalse
+                        CorrectAnswer = hideAnswerKey ? null : questionEntity.CorrectAnswer,
+                        FeedbackOfTrue = hideAnswerKey ? null : questionEntity.FeedbackOfTrue,
+                        FeedbackOfFalse = hideAnswerKey ? null : questionEntity.FeedbackOfFalse
                     };
                     break;
 
@@ -100,8 +103,8 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                         {
                             Id = c.Id.ToString(),
                             Text = c.Text,
-                            GradePercent = c.GradePercent,
-                            Feedback = c.Feedback
+                            GradePercent = hideAnswerKey ? null : c.GradePercent,
+                            Feedback = hideAnswerKey ? null : c.Feedback
                         }).ToList() ?? new List<QuestionChoiceDTO>()
                     };
                     break;
@@ -114,8 +117,8 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                         {
                             Id = c.Id.ToString(),
                             Text = c.Text,
-                            GradePercent = c.GradePercent,
-                            Feedback = c.Feedback
+                            GradePercent = hideAnswerKey ? null : c.GradePercent,
+                            Feedback = hideAnswerKey ? null : c.Feedback
                         }).ToList() ?? new List<QuestionChoiceDTO>()
                     };
                     break;
@@ -132,6 +135,9 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
         // D = 3 => Minimum Test Cases = D + 1 = 4
         public async Task<QuizResponseDTO> CreateQuizResponseAsync(QuizResponseRequest dto, Guid studentId, CancellationToken ct = default)
         {
+            if (_courseFinalExamService != null)
+                await _courseFinalExamService.EnsureCanAttemptAsync(dto.TopicId, studentId, ct);
+            var isFinalExam = _courseFinalExamService != null && await _courseFinalExamService.IsFinalExamTopicAsync(dto.TopicId, ct);
             var quiz = await _unitOfWork.TopicQuizzes.GetWithQuestionsAsync(dto.TopicId)
                 ?? throw new KeyNotFoundException($"Quiz topic {dto.TopicId} not found.");
 
@@ -145,7 +151,7 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
             if (attempts.Any(response => !string.Equals(response.Status, "Finished", StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException("You already have a quiz attempt in progress.");
 
-            if (int.TryParse(quiz.AttemptAllowed, out var attemptLimit) && attemptLimit > 0 && attempts.Count >= attemptLimit)
+            if (!isFinalExam && int.TryParse(quiz.AttemptAllowed, out var attemptLimit) && attemptLimit > 0 && attempts.Count >= attemptLimit)
                 throw new ArgumentException("You have used all allowed quiz attempts.");
 
             var entity = new QuizResponse
@@ -201,7 +207,7 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                 await _learningProgressService.MarkTopicCompletedAsync(dto.TopicId, studentId, "submit_quiz", ct);
             }
 
-            return ToDto(entity);
+            return ToDto(entity, isFinalExam);
         }
 
         private async Task<string?> ResolveCourseIdByTopicAsync(Guid topicId, CancellationToken ct)
@@ -236,6 +242,7 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
 
             var quiz = await _unitOfWork.TopicQuizzes.GetWithQuestionsAsync(entity.TopicId)
                 ?? throw new KeyNotFoundException($"Quiz topic {entity.TopicId} not found.");
+            var isFinalExam = _courseFinalExamService != null && await _courseFinalExamService.IsFinalExamTopicAsync(entity.TopicId, ct);
 
             if (string.Equals(entity.Status, "Finished", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("This quiz attempt has already been submitted.");
@@ -248,11 +255,14 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                 entity.Status = "Finished";
                 entity.CompletedAt = deadline.Value;
                 await _unitOfWork.CommitAsync();
-                await _learningProgressService.MarkTopicCompletedAsync(entity.TopicId, studentId, "submit_quiz", ct);
-                return ToDto(entity);
+                if (!isFinalExam) await _learningProgressService.MarkTopicCompletedAsync(entity.TopicId, studentId, "submit_quiz", ct);
+                if (isFinalExam && _courseFinalExamService != null) await _courseFinalExamService.OnAttemptSubmittedAsync(entity, ct);
+                return ToDto(entity, isFinalExam);
             }
 
             var shouldFinish = string.Equals(dto.Data.Status, "Finished", StringComparison.OrdinalIgnoreCase);
+            if (shouldFinish && isFinalExam && (dto.Data.Answers.Count != quiz.Questions.Count || dto.Data.Answers.Select(a => a.TopicQuizQuestionId).Distinct().Count() != quiz.Questions.Count))
+                throw new ArgumentException("Answer every final exam question before submitting.");
             entity.Status = shouldFinish ? "Finished" : "In Progress";
             entity.CompletedAt = shouldFinish ? now : null;
 
@@ -279,10 +289,11 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
 
             if (string.Equals(entity.Status, "Finished", StringComparison.OrdinalIgnoreCase))
             {
-                await _learningProgressService.MarkTopicCompletedAsync(entity.TopicId, studentId, "submit_quiz", ct);
+                if (!isFinalExam) await _learningProgressService.MarkTopicCompletedAsync(entity.TopicId, studentId, "submit_quiz", ct);
+                if (isFinalExam && _courseFinalExamService != null) await _courseFinalExamService.OnAttemptSubmittedAsync(entity, ct);
             }
 
-            return ToDto(entity);
+            return ToDto(entity, isFinalExam);
         }
 
         private static DateTime AsUtc(DateTime value) => value.Kind switch
@@ -343,7 +354,8 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
                 throw new Exception("Quiz response not found");
             }
 
-            return ToDto(entity);
+            var hideAnswerKey = _courseFinalExamService != null && await _courseFinalExamService.IsFinalExamTopicAsync(entity.TopicId, ct);
+            return ToDto(entity, hideAnswerKey);
         }
 
         // Test Case Estimation:
@@ -353,7 +365,8 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
         public async Task<IEnumerable<QuizResponseDTO>> GetAllQuizResponsesByTopicIdAsync(Guid topicId, CancellationToken ct = default)
         {
             var entities = await _unitOfWork.QuizResponses.FindAllByTopicIdWithAnswersAsync(topicId, ct);
-            return entities.Select(ToDto).ToList();
+            var hideAnswerKey = _courseFinalExamService != null && await _courseFinalExamService.IsFinalExamTopicAsync(topicId, ct);
+            return entities.Select(entity => ToDto(entity, hideAnswerKey)).ToList();
         }
 
         // Test Case Estimation:
@@ -363,7 +376,8 @@ namespace LetsLearn.UseCases.Services.QuizResponseService
         public async Task<IEnumerable<QuizResponseDTO>> GetAllQuizResponsesByTopicIdOfStudentAsync(Guid topicId, Guid studentId, CancellationToken ct = default)
         {
             var entities = await _unitOfWork.QuizResponses.FindByTopicIdAndStudentIdWithAnswersAsync(topicId, studentId, ct);
-            return entities.Select(ToDto).ToList();
+            var hideAnswerKey = _courseFinalExamService != null && await _courseFinalExamService.IsFinalExamTopicAsync(topicId, ct);
+            return entities.Select(entity => ToDto(entity, hideAnswerKey)).ToList();
         }
 
         //public async Task DeleteQuizResponseByIdAsync(Guid id)

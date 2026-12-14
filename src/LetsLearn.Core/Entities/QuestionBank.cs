@@ -43,6 +43,7 @@ namespace LetsLearn.Core.Entities
         public Guid Id { get; set; }
         public Guid StudentId { get; set; }       // FK -> users.id
         public Guid TopicId { get; set; }         // FK -> topics.id
+        public string? IdempotencyKey { get; set; }
         public string? Status { get; set; }
         public DateTime? StartedAt { get; set; }
         public DateTime? CompletedAt { get; set; }

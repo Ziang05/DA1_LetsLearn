@@ -20,6 +20,7 @@ public class LearningProgressServiceTests
     private readonly Mock<IQuizResponseRepository> _quizResponses = new();
     private readonly Mock<IAssignmentResponseRepository> _assignmentResponses = new();
     private readonly Mock<IRepository<LearningActivityLog>> _activityLogs = new();
+    private readonly Mock<IRepository<CourseFinalExam>> _courseFinalExams = new();
 
     private readonly Guid _studentId = Guid.NewGuid();
     private readonly Guid _teacherId = Guid.NewGuid();
@@ -39,6 +40,9 @@ public class LearningProgressServiceTests
         _uow.SetupGet(u => u.QuizResponses).Returns(_quizResponses.Object);
         _uow.SetupGet(u => u.AssignmentResponses).Returns(_assignmentResponses.Object);
         _uow.SetupGet(u => u.LearningActivityLogs).Returns(_activityLogs.Object);
+        _uow.SetupGet(u => u.CourseFinalExams).Returns(_courseFinalExams.Object);
+        _courseFinalExams.Setup(r => r.FirstOrDefaultAsync(It.IsAny<Expression<Func<CourseFinalExam, bool>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CourseFinalExam?)null);
         _uow.Setup(u => u.CommitAsync()).ReturnsAsync(1);
 
         _topics.Setup(r => r.GetByIdAsync(_topicId, It.IsAny<CancellationToken>()))

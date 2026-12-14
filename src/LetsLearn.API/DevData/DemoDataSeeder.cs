@@ -1,3 +1,4 @@
+using System.Text.Json;
 using LetsLearn.Core.Entities;
 using LetsLearn.Core.Shared;
 using LetsLearn.Infrastructure.Data;
@@ -168,6 +169,7 @@ public static class DemoDataSeeder
             }
         }
 
+        await SeedRecommendationQuizAttemptsAsync(db, demoCourses[1], students[0], now, cancellationToken);
         await db.SaveChangesAsync(cancellationToken);
 
         var conversationCount = 0;
@@ -210,6 +212,115 @@ public static class DemoDataSeeder
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation("Demo learning data is ready: {AccountCount} accounts, {CourseCount} courses, {TopicCount} topics, {ConversationCount} conversations, {MessageCount} chat messages. Demo password: {Password}",
             TeacherCount + StudentCount, demoCourses.Count, courseTopics.Values.Sum(topics => topics.Count), conversationCount, messageCount, DemoPassword);
+    }
+
+    private static async Task SeedRecommendationQuizAttemptsAsync(
+        LetsLearnContext db,
+        Course course,
+        User student,
+        DateTime now,
+        CancellationToken cancellationToken)
+    {
+        var quizTopics = course.Sections
+            .OrderBy(section => section.Position)
+            .SelectMany(section => section.Topics)
+            .Where(topic => string.Equals(topic.Type, "Quiz", StringComparison.OrdinalIgnoreCase))
+            .Take(2)
+            .ToList();
+
+        var attemptPlans = new[]
+        {
+            new[]
+            {
+                (Id: Guid.Parse("d2000000-0000-4000-8000-000000000001"), DaysAgo: 6, CorrectAnswers: 4),
+                (Id: Guid.Parse("d2000000-0000-4000-8000-000000000002"), DaysAgo: 3, CorrectAnswers: 2),
+                (Id: Guid.Parse("d2000000-0000-4000-8000-000000000003"), DaysAgo: 1, CorrectAnswers: 1)
+            },
+            new[]
+            {
+                (Id: Guid.Parse("d2000000-0000-4000-8000-000000000004"), DaysAgo: 21, CorrectAnswers: 5)
+            }
+        };
+
+        for (var quizIndex = 0; quizIndex < Math.Min(quizTopics.Count, attemptPlans.Length); quizIndex++)
+        {
+            var topic = quizTopics[quizIndex];
+            var quiz = await db.TopicQuizzes.FirstOrDefaultAsync(item => item.TopicId == topic.Id, cancellationToken);
+            if (quiz is null) continue;
+
+            // A 3/5 pass mark makes the demo recommendation threshold easy to understand.
+            quiz.GradeToPass = 3m;
+            quiz.AttemptAllowed = "10";
+
+            var questions = await db.TopicQuizQuestions
+                .Where(question => question.TopicQuizId == topic.Id)
+                .Include(question => question.Choices)
+                .ToListAsync(cancellationToken);
+            if (questions.Count == 0) continue;
+
+            var questionSnapshots = questions.Select(question =>
+            {
+                var choices = question.Choices.ToList();
+                var correctIndex = choices.FindIndex(choice => choice.GradePercent >= 100m);
+                var incorrectIndex = choices.FindIndex(choice => choice.GradePercent < 100m);
+                return new
+                {
+                    Snapshot = new Question
+                    {
+                        Id = question.Id,
+                        QuestionName = question.QuestionName,
+                        QuestionText = question.QuestionText,
+                        Type = question.Type,
+                        DefaultMark = question.DefaultMark,
+                        Multiple = question.Multiple ?? false,
+                        Choices = choices.Select(choice => new QuestionChoice
+                        {
+                            Id = choice.Id,
+                            QuestionId = question.Id,
+                            Text = choice.Text,
+                            GradePercent = choice.GradePercent,
+                            Feedback = choice.Feedback
+                        }).ToList()
+                    },
+                    CorrectIndex = correctIndex,
+                    IncorrectIndex = incorrectIndex
+                };
+            }).ToList();
+
+            if (questionSnapshots.Any(item => item.CorrectIndex < 0 || item.IncorrectIndex < 0 || item.Snapshot.DefaultMark is null))
+                continue;
+
+            foreach (var plan in attemptPlans[quizIndex])
+            {
+                if (await db.QuizResponses.AnyAsync(response => response.Id == plan.Id, cancellationToken)) continue;
+
+                var completedAt = now.AddDays(-plan.DaysAgo);
+                var response = new QuizResponse
+                {
+                    Id = plan.Id,
+                    StudentId = student.Id,
+                    TopicId = topic.Id,
+                    Status = "Finished",
+                    StartedAt = completedAt.AddMinutes(-5),
+                    CompletedAt = completedAt
+                };
+
+                for (var questionIndex = 0; questionIndex < questionSnapshots.Count; questionIndex++)
+                {
+                    var question = questionSnapshots[questionIndex];
+                    var isCorrect = questionIndex < plan.CorrectAnswers;
+                    response.Answers.Add(new QuizResponseAnswer
+                    {
+                        Id = Guid.NewGuid(),
+                        QuizResponseId = response.Id,
+                        Question = JsonSerializer.Serialize(question.Snapshot),
+                        Answer = (isCorrect ? question.CorrectIndex : question.IncorrectIndex).ToString()
+                    });
+                }
+
+                db.QuizResponses.Add(response);
+            }
+        }
     }
 
     private static async Task<User> EnsureUserAsync(LetsLearnContext db, IAuthService auth, string email, string username, string role, CancellationToken cancellationToken)

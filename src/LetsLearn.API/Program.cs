@@ -123,9 +123,11 @@ builder.Services.AddScoped<ICourseService, CourseService>();
 builder.Services.AddScoped<ICommentService, CommentService>();
 builder.Services.AddScoped<IAssignmentResponseService, AssignmentResponseService>();
 builder.Services.AddScoped<IQuizResponseService, QuizResponseService>();
+builder.Services.AddScoped<ICourseFinalExamService, CourseFinalExamService>();
 builder.Services.AddScoped<ISectionService, SectionService>();
 builder.Services.AddScoped<ITopicService, TopicService>();
 builder.Services.AddScoped<INotificationService, NotificationService>();
+builder.Services.AddScoped<IPushNotificationDispatcher, ExpoPushNotificationDispatcher>();
 builder.Services.AddScoped<ILearningProgressService, LearningProgressService>();
 builder.Services.AddScoped<ILearningRecommendationService, LearningRecommendationService>();
 builder.Services.AddScoped<ICourseCloneService, CourseCloneService>();
@@ -139,6 +141,7 @@ builder.Services.AddHttpClient("AssignmentSubmissionStorage")
     {
         AllowAutoRedirect = false
     });
+builder.Services.AddHttpClient(nameof(ExpoPushNotificationDispatcher));
 builder.Services.AddScoped<IAssignmentSubmissionExtractor, AssignmentSubmissionExtractor>();
 builder.Services.AddScoped<AssignmentGradingPromptBuilder>();
 builder.Services.AddScoped<AssignmentGradingResultValidator>();

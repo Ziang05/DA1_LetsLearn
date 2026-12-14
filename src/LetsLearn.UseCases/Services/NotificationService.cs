@@ -9,11 +9,13 @@ namespace LetsLearn.UseCases.Services
     public class NotificationService : INotificationService
     {
         private readonly IUnitOfWork _uow;
+        private readonly IPushNotificationDispatcher? _pushDispatcher;
         private readonly JsonSerializerOptions _jsonOptions;
 
-        public NotificationService(IUnitOfWork uow)
+        public NotificationService(IUnitOfWork uow, IPushNotificationDispatcher? pushDispatcher = null)
         {
             _uow = uow;
+            _pushDispatcher = pushDispatcher;
             _jsonOptions = new JsonSerializerOptions
             {
                 PropertyNameCaseInsensitive = true,
@@ -96,6 +98,20 @@ namespace LetsLearn.UseCases.Services
 
             await _uow.Notifications.AddAsync(entity);
             await _uow.CommitAsync();
+
+            // Persist the in-app notification first. Push is best effort and must not
+            // make the originating course/message action fail when Expo is unavailable.
+            if (_pushDispatcher is not null)
+            {
+                try
+                {
+                    await _pushDispatcher.DispatchAsync(userId, title, message, type, entityId, ct);
+                }
+                catch
+                {
+                    // Delivery failures are logged by the dispatcher; the inbox record remains available.
+                }
+            }
 
             return ToDto(entity);
         }

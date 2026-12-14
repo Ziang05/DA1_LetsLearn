@@ -1,8 +1,11 @@
 using LetsLearn.API.Middleware;
 using LetsLearn.UseCases.DTOs;
 using LetsLearn.UseCases.ServiceInterfaces;
+using LetsLearn.Infrastructure.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Security.Claims;
 using System.Threading.Tasks;
@@ -40,11 +43,15 @@ namespace LetsLearn.API.Hubs
     {
         private readonly IMessageService _messageService;
         private readonly IUserService _userService;
+        private readonly LetsLearnContext _db;
+        private readonly IServiceScopeFactory _scopeFactory;
 
-        public ChatHub(IMessageService messageService, IUserService userService)
+        public ChatHub(IMessageService messageService, IUserService userService, LetsLearnContext db, IServiceScopeFactory scopeFactory)
         {
             _messageService = messageService;
             _userService = userService;
+            _db = db;
+            _scopeFactory = scopeFactory;
         }
 
         // ── Helpers ───────────────────────────────────────────────────────────
@@ -142,12 +149,46 @@ namespace LetsLearn.API.Hubs
 
                 // Broadcast tới TẤT CẢ thành viên trong group (kể cả người gửi)
                 await Clients.Group(conversationId).SendAsync("ReceiveMessage", payload);
+                try
+                {
+                    var recipients = await GetOtherParticipantsAsync(convGuid, userId);
+                    await Task.WhenAll(recipients.Select(recipient => DispatchChatPushAsync(
+                        recipient, sender.Username ?? "Someone", convGuid)));
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Push notification for chat message could not be queued: {ex.Message}");
+                }
             }
             catch (HubException) { throw; }
             catch (Exception ex)
             {
                 throw new HubException($"Failed to send message: {ex.Message}");
             }
+        }
+
+        private async Task DispatchChatPushAsync(Guid recipientId, string senderName, Guid conversationId)
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<IPushNotificationDispatcher>();
+            await dispatcher.DispatchAsync(recipientId, "New message", $"{senderName} sent you a message.", "CHAT_MESSAGE", conversationId);
+        }
+
+        private async Task<List<Guid>> GetOtherParticipantsAsync(Guid conversationId, Guid senderId)
+        {
+            var conversation = await _db.Conversations.AsNoTracking().SingleOrDefaultAsync(item => item.Id == conversationId);
+            if (conversation is not null && conversation.User2Id != Guid.Empty && conversation.User2Id != conversation.Id)
+                return new[] { conversation.User1Id, conversation.User2Id }.Where(id => id != senderId).Distinct().ToList();
+
+            var courseId = conversation?.Id.ToString() ?? conversationId.ToString();
+            var course = await _db.Courses.AsNoTracking().SingleOrDefaultAsync(item => item.Id == courseId);
+            if (course is null) return new List<Guid>();
+
+            var students = await _db.Enrollments.AsNoTracking()
+                .Where(enrollment => enrollment.CourseId == courseId)
+                .Select(enrollment => enrollment.StudentId)
+                .ToListAsync();
+            return students.Append(course.CreatorId).Where(id => id != senderId).Distinct().ToList();
         }
 
         /// <summary>Rời khỏi group khi ngắt kết nối.</summary>

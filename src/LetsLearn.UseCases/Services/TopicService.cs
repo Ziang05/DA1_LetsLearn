@@ -919,6 +919,7 @@ namespace LetsLearn.UseCases.Services
                 _logger.LogInformation("Fetching topic {TopicId} of type {Type}", id, topic.Type);
 
                 object? topicData = null;
+                var isFinalExamTopic = false;
                 string type = topic.Type?.ToLower() ?? "unknown";
 
                 switch (type)
@@ -926,7 +927,24 @@ namespace LetsLearn.UseCases.Services
                     case "quiz":
                         var quiz = await _unitOfWork.TopicQuizzes.GetWithQuestionsAsync(topic.Id);
                         if (quiz != null)
-                            topicData = quiz;
+                        {
+                            isFinalExamTopic = await _unitOfWork.CourseFinalExams.ExistsAsync(x => x.TopicId == topic.Id, ct);
+                            topicData = isFinalExamTopic
+                                ? new
+                                {
+                                    quiz.TopicId,
+                                    quiz.Description,
+                                    quiz.Open,
+                                    quiz.Close,
+                                    quiz.TimeLimit,
+                                    quiz.TimeLimitUnit,
+                                    quiz.GradeToPass,
+                                    quiz.GradingMethod,
+                                    quiz.AttemptAllowed,
+                                    Questions = Array.Empty<object>()
+                                }
+                                : quiz;
+                        }
                         break;
 
                     case "assignment":
@@ -990,7 +1008,8 @@ namespace LetsLearn.UseCases.Services
                     Title = topic.Title,
                     Type = topic.Type,
                     SectionId = topic.SectionId,
-                    Data = topicData
+                    Data = topicData,
+                    IsFinalExam = isFinalExamTopic
                 };
             }
             catch (Exception ex)
