@@ -42,12 +42,18 @@ namespace LetsLearn.UseCases.Services
         //      default (unsupported type): +1
         // - commit fails (DbUpdateException): +1
         // D = 9 => Minimum Test Cases = 10
-        public async Task<TopicResponse> CreateTopicAsync(CreateTopicRequest request, CancellationToken ct = default)
+        public async Task<TopicResponse> CreateTopicAsync(string courseId, CreateTopicRequest request, Guid requesterId, CancellationToken ct = default)
         {
             try
             {
                 if (request == null)
                     throw new ArgumentNullException(nameof(request));
+
+                var section = await _unitOfWork.Sections.GetByIdAsync(request.SectionId, ct)
+                    ?? throw new KeyNotFoundException("Section not found.");
+                if (!string.Equals(section.CourseId, courseId, StringComparison.Ordinal))
+                    throw new KeyNotFoundException("Section not found in this course.");
+                await EnsureCourseOwnerAsync(courseId, requesterId, ct);
 
                 _logger.LogInformation("Creating topic of type {Type} for section {SectionId}", request.Type, request.SectionId);
 
@@ -294,7 +300,7 @@ namespace LetsLearn.UseCases.Services
         }
 
         // Public: called by controller when teacher clicks "Notify Students"
-        public async Task<int> NotifyStudentsAsync(Guid topicId, CancellationToken ct = default)
+        public async Task<int> NotifyStudentsAsync(Guid topicId, Guid requesterId, CancellationToken ct = default)
         {
             var topic = await _unitOfWork.Topics.GetByIdAsync(topicId);
             if (topic == null) throw new KeyNotFoundException("Topic not found.");
@@ -304,6 +310,8 @@ namespace LetsLearn.UseCases.Services
 
             var course = await _unitOfWork.Course.GetByIdAsync(section.CourseId);
             if (course == null) throw new KeyNotFoundException("Course not found.");
+            if (course.CreatorId != requesterId)
+                throw new UnauthorizedAccessException("Only the course owner can notify its students.");
 
             // Get open/close date from topic data
             DateTime? openDate = null;
@@ -392,7 +400,7 @@ namespace LetsLearn.UseCases.Services
         // - commit fails: +1
         // - choices update logic (new choice or update or remove): +1
         // D = 11 => Minimum Test Cases = 12
-        public async Task<TopicResponse> UpdateTopicAsync(UpdateTopicRequest request, CancellationToken ct = default)
+        public async Task<TopicResponse> UpdateTopicAsync(string courseId, UpdateTopicRequest request, Guid requesterId, CancellationToken ct = default)
         {
             if (request == null)
                 throw new ArgumentNullException(nameof(request));
@@ -405,6 +413,10 @@ namespace LetsLearn.UseCases.Services
                 _logger.LogWarning("Topic {TopicId} not found.", request.Id);
                 throw new KeyNotFoundException("Topic not found.");
             }
+            var section = await _unitOfWork.Sections.GetByIdAsync(topic.SectionId, ct);
+            if (section == null || !string.Equals(section.CourseId, courseId, StringComparison.Ordinal))
+                throw new KeyNotFoundException("Topic not found in this course.");
+            await EnsureCourseOwnerAsync(courseId, requesterId, ct);
 
             // Cập nhật thông tin chung
             topic.Title = request.Title ?? topic.Title;
@@ -816,23 +828,42 @@ namespace LetsLearn.UseCases.Services
         // - link exists: +1
         // - default (unsupported type): +1
         // D = 8 => Minimum Test Cases = 9
-        public async Task<bool> DeleteTopicAsync(Guid id, CancellationToken ct = default)
+        public async Task<bool> DeleteTopicAsync(string courseId, Guid id, Guid requesterId, CancellationToken ct = default)
         {
-            var topic = await _unitOfWork.Topics.GetByIdAsync(id);
+            var topic = await _unitOfWork.Topics.GetByIdAsync(id, ct);
             if (topic == null)
             {
                 return false;
             }
+
+            var section = await _unitOfWork.Sections.GetByIdAsync(topic.SectionId, ct);
+            if (section == null || !string.Equals(section.CourseId, courseId, StringComparison.Ordinal))
+                return false;
+            await EnsureCourseOwnerAsync(courseId, requesterId, ct);
 
             await _unitOfWork.Topics.DeleteAsync(topic);
             await _unitOfWork.CommitAsync();
             return true;
         }
 
-        public async Task<bool> SaveMeetingHistoryAsync(Guid topicId, SaveMeetingHistoryRequest request, CancellationToken ct = default)
+        private async Task EnsureCourseOwnerAsync(string courseId, Guid requesterId, CancellationToken ct)
+        {
+            var course = await _unitOfWork.Course.GetByIdAsync(courseId, ct)
+                ?? throw new KeyNotFoundException("Course not found.");
+            if (course.CreatorId != requesterId)
+                throw new UnauthorizedAccessException("Only the course owner can manage its topics.");
+        }
+
+        public async Task<bool> SaveMeetingHistoryAsync(Guid topicId, SaveMeetingHistoryRequest request, Guid requesterId, CancellationToken ct = default)
         {
             try 
             {
+                var topic = await _unitOfWork.Topics.GetByIdAsync(topicId, ct);
+                if (topic == null) return false;
+                var section = await _unitOfWork.Sections.GetByIdAsync(topic.SectionId, ct)
+                    ?? throw new KeyNotFoundException("Section not found.");
+                await EnsureCourseOwnerAsync(section.CourseId, requesterId, ct);
+
                 var meeting = await _unitOfWork.TopicMeetings.FindAsync(m => m.TopicId == topicId, ct);
                 if (!meeting.Any())
                 {
@@ -888,6 +919,7 @@ namespace LetsLearn.UseCases.Services
                 _logger.LogInformation("Fetching topic {TopicId} of type {Type}", id, topic.Type);
 
                 object? topicData = null;
+                var isFinalExamTopic = false;
                 string type = topic.Type?.ToLower() ?? "unknown";
 
                 switch (type)
@@ -895,7 +927,24 @@ namespace LetsLearn.UseCases.Services
                     case "quiz":
                         var quiz = await _unitOfWork.TopicQuizzes.GetWithQuestionsAsync(topic.Id);
                         if (quiz != null)
-                            topicData = quiz;
+                        {
+                            isFinalExamTopic = await _unitOfWork.CourseFinalExams.ExistsAsync(x => x.TopicId == topic.Id, ct);
+                            topicData = isFinalExamTopic
+                                ? new
+                                {
+                                    quiz.TopicId,
+                                    quiz.Description,
+                                    quiz.Open,
+                                    quiz.Close,
+                                    quiz.TimeLimit,
+                                    quiz.TimeLimitUnit,
+                                    quiz.GradeToPass,
+                                    quiz.GradingMethod,
+                                    quiz.AttemptAllowed,
+                                    Questions = Array.Empty<object>()
+                                }
+                                : quiz;
+                        }
                         break;
 
                     case "assignment":
@@ -959,7 +1008,8 @@ namespace LetsLearn.UseCases.Services
                     Title = topic.Title,
                     Type = topic.Type,
                     SectionId = topic.SectionId,
-                    Data = topicData
+                    Data = topicData,
+                    IsFinalExam = isFinalExamTopic
                 };
             }
             catch (Exception ex)

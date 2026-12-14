@@ -53,6 +53,8 @@ namespace LetsLearn.Infrastructure.UnitOfWork
         public ILearningProgressRepository LearningProgresses { get; private set; }
         public ITopicProgressRepository TopicProgresses { get; private set; }
         public IRepository<LearningActivityLog> LearningActivityLogs { get; private set; }
+        public IRepository<CourseFinalExam> CourseFinalExams { get; private set; }
+        public IRepository<CourseCertificate> CourseCertificates { get; private set; }
         public IAssignmentRubricRepository AssignmentRubrics { get; private set; }
         public IAiAssignmentGradingRepository AiAssignmentGradingJobs { get; private set; }
         public IAiAssignmentGradeDraftRepository AiAssignmentGradeDrafts { get; private set; }
@@ -94,6 +96,8 @@ namespace LetsLearn.Infrastructure.UnitOfWork
             LearningProgresses = new LearningProgressRepository(_context);
             TopicProgresses = new TopicProgressRepository(_context);
             LearningActivityLogs = new GenericRepository<LearningActivityLog>(_context);
+            CourseFinalExams = new GenericRepository<CourseFinalExam>(_context);
+            CourseCertificates = new GenericRepository<CourseCertificate>(_context);
             AssignmentRubrics = new AssignmentRubricRepository(_context);
             AiAssignmentGradingJobs = new AiAssignmentGradingRepository(_context);
             AiAssignmentGradeDrafts = new AiAssignmentGradeDraftRepository(_context);

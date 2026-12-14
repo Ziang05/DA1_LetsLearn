@@ -91,7 +91,7 @@ namespace LetsLearn.UseCases.Services.AiAssignmentGrading
                 throw new AssignmentGradingException("provider_not_configured", "Nhà cung cấp AI chưa được cấu hình hoặc không trả kết quả.");
             }
 
-            return _resultValidator.Validate(response, input.SubmissionText, rubric);
+            return _resultValidator.Validate(response, input.SubmissionText, rubric, input.SourceSegments);
         }
 
         private static void ValidateInputSnapshot(AssignmentGradingInput input, AssignmentRubric rubric)

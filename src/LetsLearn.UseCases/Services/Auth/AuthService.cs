@@ -53,7 +53,7 @@ namespace LetsLearn.UseCases.Services.Auth
                 Id = Guid.NewGuid(),
                 Email = request.Email,
                 Username = request.Username,
-                PasswordHash = HashPassword(request.Password),
+                PasswordHash = PasswordHashing.Hash(request.Password),
                 Role = request.Role
             };
 
@@ -84,8 +84,14 @@ namespace LetsLearn.UseCases.Services.Auth
             if (user == null)
                 throw new KeyNotFoundException("Email not found!");
 
-            if (!VerifyPassword(request.Password, user.PasswordHash))
+            if (!PasswordHashing.Verify(request.Password, user.PasswordHash, out var needsRehash))
                 throw new UnauthorizedAccessException("Incorrect email or password!");
+
+            if (needsRehash)
+            {
+                user.PasswordHash = PasswordHashing.Hash(request.Password);
+                await _unitOfWork.CommitAsync();
+            }
 
             var accessToken = _tokenService.CreateAccessToken(user.Id, user.Role);
             var refreshToken = await _refreshTokenService.CreatRefreshTokenAsync(user.Id, user.Role);
@@ -103,9 +109,9 @@ namespace LetsLearn.UseCases.Services.Auth
         // Decision points (D):
         // - Delegates to refresh service, no branching here: +0
         // D = 0 => Minimum Test Cases = D + 1 = 1
-        public async Task RefreshAsync(HttpContext httpContext)
+        public async Task<JwtTokenResponse> RefreshAsync(HttpContext httpContext, string? refreshToken = null)
         {
-            await _refreshTokenService.RefreshTokenAsync(httpContext);
+            return await _refreshTokenService.RefreshTokenAsync(httpContext, refreshToken);
         }
 
         // Test Case Estimation:
@@ -119,10 +125,10 @@ namespace LetsLearn.UseCases.Services.Auth
             if (user == null)
                 throw new KeyNotFoundException("User not found!");
 
-            if (!VerifyPassword(request.OldPassword, user.PasswordHash))
+            if (!PasswordHashing.Verify(request.OldPassword, user.PasswordHash, out _))
                 throw new UnauthorizedAccessException("Old password is not correct!");
 
-            user.PasswordHash = HashPassword(request.NewPassword);
+            user.PasswordHash = PasswordHashing.Hash(request.NewPassword);
             try
             {
                 await _unitOfWork.CommitAsync();
@@ -142,17 +148,6 @@ namespace LetsLearn.UseCases.Services.Auth
         {
             _tokenService.RemoveAllTokens(context);
         } 
-
-        private static string HashPassword(string password)
-        {
-            using var sha256 = SHA256.Create();
-            return Convert.ToBase64String(sha256.ComputeHash(Encoding.UTF8.GetBytes(password)));
-        }
-
-        private static bool VerifyPassword(string password, string hash)
-        {
-            return HashPassword(password) == hash;
-        }
 
         public async Task SendForgotPasswordOtpAsync(ForgotPasswordRequest request)
         {
@@ -206,7 +201,7 @@ namespace LetsLearn.UseCases.Services.Auth
             }
 
             // Update user password
-            user.PasswordHash = HashPassword(request.NewPassword);
+            user.PasswordHash = PasswordHashing.Hash(request.NewPassword);
 
             try
             {

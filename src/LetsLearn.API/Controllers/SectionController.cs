@@ -2,6 +2,7 @@
 using LetsLearn.UseCases.ServiceInterfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 
 namespace LetsLearn.API.Controllers
 {
@@ -30,7 +31,8 @@ namespace LetsLearn.API.Controllers
             try
             {
                 if (request is null) throw new ArgumentNullException(nameof(request));
-                var result = await _sectionService.CreateSectionAsync(request, ct);
+                if (!User.IsInRole("Teacher")) return Forbid();
+                var result = await _sectionService.CreateSectionAsync(request, GetUserId(), ct);
 
                 // Return 201 Created + Location header pointing to GET /api/sections/{id}
                 return CreatedAtAction(nameof(GetById), new { id = result.Id }, result);
@@ -49,6 +51,14 @@ namespace LetsLearn.API.Controllers
             {
                 _logger.LogError(ex, "CreateSection: invalid operation");
                 return Conflict(new { error = ex.Message });
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
             }
             catch (Exception ex)
             {
@@ -95,6 +105,7 @@ namespace LetsLearn.API.Controllers
             try
             {
                 if (request is null) throw new ArgumentNullException(nameof(request));
+                if (!User.IsInRole("Teacher")) return Forbid();
                 if (id != request.Id)
                 {
                     _logger.LogWarning("UpdateSection: mismatched IDs. Route ID: {RouteId}, Body ID: {BodyId}", id, request.Id);
@@ -103,7 +114,7 @@ namespace LetsLearn.API.Controllers
                 // Ensure Topics is non-null to avoid null-coalescing issues later
                 request.Topics = request.Topics == null ? new List<TopicUpsertDTO>() : request.Topics;
 
-                var result = await _sectionService.UpdateSectionAsync(request, ct);
+                var result = await _sectionService.UpdateSectionAsync(request, GetUserId(), ct);
                 return Ok(result);
             }
             catch (ArgumentNullException ex)
@@ -126,11 +137,50 @@ namespace LetsLearn.API.Controllers
                 _logger.LogError(ex, "UpdateSection: invalid operation {SectionId}", request.Id);
                 return Conflict(new { error = ex.Message });
             }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "UpdateSection: unhandled {SectionId}", request.Id);
                 return StatusCode(StatusCodes.Status500InternalServerError, new { error = "Internal server error." });
             }
+        }
+
+        [HttpDelete("{id:guid}")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Delete([FromRoute] Guid id, CancellationToken ct)
+        {
+            if (!User.IsInRole("Teacher")) return Forbid();
+            try
+            {
+                await _sectionService.DeleteSectionAsync(id, GetUserId(), ct);
+                return NoContent();
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "DeleteSection: unhandled {SectionId}", id);
+                return StatusCode(StatusCodes.Status500InternalServerError, new { error = "Internal server error." });
+            }
+        }
+
+        private Guid GetUserId()
+        {
+            var value = User.FindFirstValue("userID") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(value, out var userId) || userId == Guid.Empty)
+                throw new UnauthorizedAccessException("Invalid or missing user identity.");
+            return userId;
         }
     }
 }

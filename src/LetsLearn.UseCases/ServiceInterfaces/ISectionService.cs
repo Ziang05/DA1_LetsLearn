@@ -9,8 +9,9 @@ namespace LetsLearn.UseCases.ServiceInterfaces
 {
     public interface ISectionService
     {
-        Task<SectionResponse> CreateSectionAsync(CreateSectionRequest request, CancellationToken ct = default);
+        Task<SectionResponse> CreateSectionAsync(CreateSectionRequest request, Guid requesterId, CancellationToken ct = default);
         Task<SectionResponse> GetSectionByIdAsync(Guid sectionId, CancellationToken ct = default);
-        Task<SectionResponse> UpdateSectionAsync(UpdateSectionRequest request, CancellationToken ct = default);
+        Task<SectionResponse> UpdateSectionAsync(UpdateSectionRequest request, Guid requesterId, CancellationToken ct = default);
+        Task DeleteSectionAsync(Guid sectionId, Guid requesterId, CancellationToken ct = default);
     }
 }

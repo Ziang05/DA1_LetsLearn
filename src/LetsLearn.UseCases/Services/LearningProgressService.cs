@@ -434,7 +434,9 @@ namespace LetsLearn.UseCases.Services
                 return new List<Topic>();
             }
 
-            return (await _unitOfWork.Topics.GetAllBySectionIdsAsync(sections.Select(s => s.Id).ToList(), ct)).ToList();
+            var topics = (await _unitOfWork.Topics.GetAllBySectionIdsAsync(sections.Select(s => s.Id).ToList(), ct)).ToList();
+            var finalExam = await _unitOfWork.CourseFinalExams.FirstOrDefaultAsync(x => x.CourseId == courseId, ct);
+            return finalExam == null ? topics : topics.Where(topic => topic.Id != finalExam.TopicId).ToList();
         }
 
         private static LearningProgressSummaryDto MapLearningProgress(LearningProgress progress)

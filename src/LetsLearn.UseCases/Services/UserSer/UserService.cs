@@ -1,5 +1,6 @@
 using LetsLearn.Core.Entities;
 using LetsLearn.Core.Interfaces;
+using LetsLearn.Core.Shared;
 using LetsLearn.UseCases.DTOs;
 using LetsLearn.UseCases.ServiceInterfaces;
 using Microsoft.EntityFrameworkCore;
@@ -88,6 +89,35 @@ namespace LetsLearn.UseCases.Services.UserSer
                 Username = user.Username,
                 Avatar = user.Avatar,
                 Role = user.Role,
+            };
+        }
+
+        public async Task<UpdateUserResponse> UpdateRoleAsync(Guid id, string role, CancellationToken ct = default)
+        {
+            var normalizedRole = role?.Trim();
+            if (string.IsNullOrWhiteSpace(normalizedRole) ||
+                !new[] { AppRoles.Admin, AppRoles.Student, AppRoles.Learner, AppRoles.Teacher }
+                    .Contains(normalizedRole, StringComparer.OrdinalIgnoreCase))
+                throw new ArgumentException("Role must be Admin, Teacher, Student, or Learner.");
+
+            var user = await _unitOfWork.Users.GetByIdAsync(id, ct)
+                ?? throw new KeyNotFoundException("User not found.");
+            user.Role = normalizedRole.Equals(AppRoles.Learner, StringComparison.OrdinalIgnoreCase)
+                ? AppRoles.Learner
+                : normalizedRole.Equals(AppRoles.Student, StringComparison.OrdinalIgnoreCase)
+                    ? AppRoles.Student
+                    : normalizedRole.Equals(AppRoles.Teacher, StringComparison.OrdinalIgnoreCase)
+                        ? AppRoles.Teacher
+                        : AppRoles.Admin;
+            await _unitOfWork.CommitAsync();
+
+            return new UpdateUserResponse
+            {
+                Id = user.Id,
+                Email = user.Email,
+                Username = user.Username,
+                Avatar = user.Avatar,
+                Role = user.Role
             };
         }
 

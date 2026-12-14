@@ -5,12 +5,69 @@ namespace LetsLearn.UseCases.DTOs
         public string Text { get; init; } = string.Empty;
         public string ContentHash { get; init; } = string.Empty;
         public int FileCount { get; init; }
+        public IReadOnlyList<AssignmentExtractionSegment> Segments { get; init; } = Array.Empty<AssignmentExtractionSegment>();
+        public IReadOnlyList<AssignmentExtractionDocument> Documents { get; init; } = Array.Empty<AssignmentExtractionDocument>();
+    }
+
+    public sealed class AssignmentExtractionSegment
+    {
+        public Guid SourceId { get; init; }
+        public Guid DocumentId { get; init; }
+        public string FileName { get; init; } = string.Empty;
+        public string RelativePath { get; init; } = string.Empty;
+        public string FileType { get; init; } = string.Empty;
+        public int? PageNumber { get; init; }
+        public string Text { get; init; } = string.Empty;
+        public string ExtractionMethod { get; init; } = "direct_text";
+        public string Quality { get; init; } = "good";
+        public decimal? OcrConfidence { get; init; }
+        public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+    }
+
+    public sealed class AssignmentExtractionDocument
+    {
+        public Guid DocumentId { get; init; }
+        public Guid SourceId { get; init; }
+        public string FileName { get; init; } = string.Empty;
+        public string RelativePath { get; init; } = string.Empty;
+        public string FileType { get; init; } = string.Empty;
+        public string ContentHash { get; init; } = string.Empty;
+        public string Status { get; init; } = "succeeded";
+        public string? ErrorCode { get; init; }
+        public string? ErrorMessage { get; init; }
+        public IReadOnlyList<string> Warnings { get; init; } = Array.Empty<string>();
+        public IReadOnlyList<int> Pages { get; init; } = Array.Empty<int>();
+    }
+
+    public sealed class AssignmentExtractionProgress
+    {
+        public string Stage { get; init; } = string.Empty;
+        public int? Current { get; init; }
+        public int? Total { get; init; }
+        public string? RelativePath { get; init; }
+    }
+
+    public sealed class AssignmentExtractionSettings
+    {
+        public int MaxUploadFileSizeMb { get; init; } = 25;
+        public int MaxDocumentsInZip { get; init; } = 20;
+        public int MaxZipEntries { get; init; } = 100;
+        public int MaxExpandedZipMb { get; init; } = 100;
+        public int MaxExpandedFileMb { get; init; } = 25;
+        public int MaxPdfPages { get; init; } = 30;
+        public int MaxOcrPages { get; init; } = 50;
+        public int MinimumOcrConfidence { get; init; } = 45;
+        public int MaxExtractedTextLength { get; init; } = 100_000;
+        public int TimeoutSeconds { get; init; } = 300;
+        public int DownloadTimeoutSeconds { get; init; } = 30;
+        public int MaxOcrConcurrency { get; init; } = 2;
     }
 
     public sealed class AssignmentGradingInput
     {
         public Guid AssignmentResponseId { get; init; }
         public string SubmissionText { get; init; } = string.Empty;
+        public IReadOnlyList<AssignmentExtractionSegment> SourceSegments { get; init; } = Array.Empty<AssignmentExtractionSegment>();
         public string AssignmentDescription { get; init; } = string.Empty;
         public Guid RubricId { get; init; }
         public int RubricVersion { get; init; }
@@ -99,12 +156,14 @@ namespace LetsLearn.UseCases.DTOs
 
     public sealed class AssignmentSubmissionExtractionException : Exception
     {
-        public AssignmentSubmissionExtractionException(string code, string message, Exception? innerException = null)
+        public AssignmentSubmissionExtractionException(string code, string message, Exception? innerException = null, string? manifestJson = null)
             : base(message, innerException)
         {
             Code = code;
+            ManifestJson = manifestJson;
         }
 
         public string Code { get; }
+        public string? ManifestJson { get; }
     }
 }

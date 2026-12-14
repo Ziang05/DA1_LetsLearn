@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
 using System.Threading.Tasks;
 using LetsLearn.Core.Entities;
 using LetsLearn.Core.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 
 namespace LetsLearn.API.Controllers
 {
@@ -15,11 +17,13 @@ namespace LetsLearn.API.Controllers
     {
         private readonly IPaymentService _paymentService;
         private readonly IUnitOfWork _uow;
+        private readonly IConfiguration _configuration;
 
-        public PaymentController(IPaymentService paymentService, IUnitOfWork uow)
+        public PaymentController(IPaymentService paymentService, IUnitOfWork uow, IConfiguration configuration)
         {
             _paymentService = paymentService;
             _uow = uow;
+            _configuration = configuration;
         }
 
         [HttpGet("create-url")]
@@ -76,6 +80,7 @@ namespace LetsLearn.API.Controllers
                 var vnp_TransactionNo = vnpayData.GetValueOrDefault("vnp_TransactionNo");
                 var vnp_ResponseCode = vnpayData.GetValueOrDefault("vnp_ResponseCode");
                 var vnp_TransactionStatus = vnpayData.GetValueOrDefault("vnp_TransactionStatus");
+                var vnp_Amount = vnpayData.GetValueOrDefault("vnp_Amount");
 
                 bool isValidSignature = _paymentService.ValidateCallback(vnpayData);
 
@@ -86,44 +91,44 @@ namespace LetsLearn.API.Controllers
                     {
                         if (vnp_ResponseCode == "00" && vnp_TransactionStatus == "00")
                         {
+                            // VNPay signs the callback, but also bind it to the amount stored for this order.
+                            var expectedAmount = (long)(payment.Amount * 100m);
+                            if (!long.TryParse(vnp_Amount, NumberStyles.None, CultureInfo.InvariantCulture, out var callbackAmount) || callbackAmount != expectedAmount)
+                                return BadRequest("Payment amount does not match the order.");
+
                             payment.Status = "Success";
                             payment.TransactionId = vnp_TransactionNo;
                             payment.PaidAt = DateTime.UtcNow;
-                            
-                            // Auto enroll after successful payment
-                            try 
+
+                            // Persist payment, enrollment, and course count together. If enrollment fails,
+                            // the payment must remain pending so the callback can be safely retried.
+                            await _uow.ExecuteInTransactionAsync(async ct =>
                             {
                                 var enrollmentExists = await _uow.Enrollments.ExistsAsync(e => e.CourseId == payment.CourseId && e.StudentId == payment.UserId);
                                 if (!enrollmentExists)
                                 {
-                                    var enrollment = new Enrollment
+                                    await _uow.Enrollments.AddAsync(new Enrollment
                                     {
                                         StudentId = payment.UserId,
                                         CourseId = payment.CourseId,
                                         JoinDate = DateTime.UtcNow
-                                    };
-                                    await _uow.Enrollments.AddAsync(enrollment);
-                                    
-                                    var course = await _uow.Course.GetByIdAsync(payment.CourseId);
+                                    });
+
+                                    var course = await _uow.Course.GetByIdAsync(payment.CourseId, ct);
                                     if (course != null) course.TotalJoined += 1;
                                 }
-                            }
-                            catch (Exception ex)
-                            {
-                                // Log error but payment is still success
-                                Console.WriteLine($"Enrollment failed after payment: {ex.Message}");
-                            }
+                                return true;
+                            });
                         }
                         else
                         {
                             payment.Status = "Failed";
+                            await _uow.CommitAsync();
                         }
-
-                        await _uow.CommitAsync();
                         
-                        // Redirect to home page with status for notification
-                        var frontendUrl = "http://localhost:3000/home"; 
-                        return Redirect($"{frontendUrl}?paymentStatus={payment.Status}&courseId={payment.CourseId}");
+                        var mobileReturnUrl = _configuration["Payment:MobileReturnUrl"] ?? "letslearn://payment-result";
+                        var separator = mobileReturnUrl.Contains('?') ? "&" : "?";
+                        return Redirect($"{mobileReturnUrl}{separator}paymentStatus={Uri.EscapeDataString(payment.Status)}&courseId={Uri.EscapeDataString(payment.CourseId)}");
                     }
                 }
             }

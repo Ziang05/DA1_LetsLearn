@@ -56,9 +56,11 @@ namespace LetsLearn.UseCases.Services.Auth
         // - catch (inner) around ValidateToken: +1
         // - if stored token invalid/expired (with two ||): if +1, two logical operators || +2
         // D = 6 => Minimum Test Cases = D + 1 = 7
-        public async Task RefreshTokenAsync(HttpContext context)
+        public async Task<JwtTokenResponse> RefreshTokenAsync(HttpContext context, string? suppliedRefreshToken = null)
         {
-            var refreshToken = _tokenService.GetToken(context, isAccessToken: false);
+            var refreshToken = string.IsNullOrWhiteSpace(suppliedRefreshToken)
+                ? _tokenService.GetToken(context, isAccessToken: false)
+                : suppliedRefreshToken;
             if (string.IsNullOrEmpty(refreshToken))
                 throw new Exception("Refresh token is missing!");
 
@@ -76,6 +78,7 @@ namespace LetsLearn.UseCases.Services.Auth
             var newAccessToken = _tokenService.CreateAccessToken(userId, role);
             var newRefreshToken = await CreatRefreshTokenAsync(userId, role);
             _tokenService.SetTokenCookies(context, newAccessToken, newRefreshToken);
+            return new JwtTokenResponse { AccessToken = newAccessToken, RefreshToken = newRefreshToken };
         }
     }
 }

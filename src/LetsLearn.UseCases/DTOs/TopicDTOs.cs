@@ -38,6 +38,7 @@ namespace LetsLearn.UseCases.DTOs
         public string? Type { get; set; }   // quiz / assignment / meeting
         public object? Data { get; set; }
         public Guid SectionId { get; set; }
+    public bool IsFinalExam { get; set; }
     }
 
     public class TopicRequest

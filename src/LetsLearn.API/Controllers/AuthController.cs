@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using LetsLearn.UseCases.Services.Auth;
+using LetsLearn.Core.Shared;
 
 namespace LetsLearn.API.Controllers
 {
@@ -25,6 +26,8 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                // Public self-registration must never allow client-controlled privilege assignment.
+                request.Role = AppRoles.Student;
                 await _authService.RegisterAsync(request, HttpContext);
                 return Ok(new { message = "Successfully registered" });
             }
@@ -65,8 +68,25 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
-                await _authService.RefreshAsync(HttpContext);
-                return Ok(new { message = "Access token refreshed" });
+                var tokens = await _authService.RefreshAsync(HttpContext);
+                return Ok(new { message = "Access token refreshed", data = tokens });
+            }
+            catch (Exception ex)
+            {
+                return Unauthorized(new { message = ex.Message });
+            }
+        }
+
+        [HttpPost("refresh/token")]
+        public async Task<IActionResult> RefreshWithToken([FromBody] RefreshTokenRequest request)
+        {
+            if (string.IsNullOrWhiteSpace(request.RefreshToken))
+                return Unauthorized(new { message = "Refresh token is missing." });
+
+            try
+            {
+                var tokens = await _authService.RefreshAsync(HttpContext, request.RefreshToken);
+                return Ok(new { message = "Access token refreshed", data = tokens });
             }
             catch (Exception ex)
             {

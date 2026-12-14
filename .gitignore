@@ -364,3 +364,8 @@ FodyWeavers.xsd
 
 # Ignore documentation files that are local to this workspace.
 /docs/
+
+# Local runtime credentials (keep examples reviewable).
+.env
+.env.*
+!.env.example

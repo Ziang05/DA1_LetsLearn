@@ -22,8 +22,19 @@ namespace LetsLearn.API.Controllers
         public async Task<ActionResult<QuizResponseDTO>> CreateQuizResponse([FromBody] QuizResponseRequest dto, CancellationToken ct = default)
         {
             var userId = Guid.Parse(User.Claims.First(c => c.Type == "userID").Value);
-            var result = await _quizResponseService.CreateQuizResponseAsync(dto, userId, ct);
-            return Ok(result);
+            try
+            {
+                var result = await _quizResponseService.CreateQuizResponseAsync(dto, userId, ct);
+                return Ok(result);
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { message = ex.Message });
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
         }
 
         [HttpGet("getAll")]

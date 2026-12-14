@@ -11,6 +11,6 @@ namespace LetsLearn.UseCases.ServiceInterfaces
     public interface IRefreshTokenService
     {
         Task<string> CreatRefreshTokenAsync(Guid userId, string role);
-        Task RefreshTokenAsync(HttpContext context);
+        Task<JwtTokenResponse> RefreshTokenAsync(HttpContext context, string? suppliedRefreshToken = null);
     }
 }

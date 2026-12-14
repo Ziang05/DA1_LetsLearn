@@ -3,6 +3,8 @@ using LetsLearn.UseCases.ServiceInterfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using LetsLearn.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace LetsLearn.API.Controllers
 {
@@ -12,10 +14,12 @@ namespace LetsLearn.API.Controllers
     public class NotificationController : ControllerBase
     {
         private readonly INotificationService _service;
+        private readonly LetsLearnContext _db;
 
-        public NotificationController(INotificationService service)
+        public NotificationController(INotificationService service, LetsLearnContext db)
         {
             _service = service;
+            _db = db;
         }
 
         private Guid GetUserId()
@@ -40,6 +44,9 @@ namespace LetsLearn.API.Controllers
             [FromBody] SetReadRequest request,
             CancellationToken ct)
         {
+            var ownerId = await _db.Notifications.AsNoTracking().Where(item => item.Id == id).Select(item => (Guid?)item.UserId).SingleOrDefaultAsync(ct);
+            if (!ownerId.HasValue) return NotFound();
+            if (ownerId.Value != GetUserId()) return Forbid();
             var dto = await _service.MarkAsReadAsync(id, request.IsRead, ct);
             return Ok(dto);
         }
@@ -48,13 +55,16 @@ namespace LetsLearn.API.Controllers
         [HttpDelete("{id:guid}")]
         public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
         {
+            var ownerId = await _db.Notifications.AsNoTracking().Where(item => item.Id == id).Select(item => (Guid?)item.UserId).SingleOrDefaultAsync(ct);
+            if (!ownerId.HasValue) return NotFound();
+            if (ownerId.Value != GetUserId()) return Forbid();
             await _service.DeleteNotificationAsync(id, ct);
             return NoContent();
         }
 
         // POST: /notification
         [HttpPost]
-        // [Authorize(Roles = "Admin,Teacher")]
+        [Authorize(Roles = "Admin")]
         public async Task<ActionResult<NotificationDto>> Create(
             [FromBody] CreateNotificationRequest request,
             CancellationToken ct)

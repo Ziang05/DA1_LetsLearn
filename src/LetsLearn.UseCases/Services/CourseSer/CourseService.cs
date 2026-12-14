@@ -180,6 +180,15 @@ namespace LetsLearn.UseCases.Services.CourseSer
             };
         }
 
+        public async Task<GetCourseResponse> SetPublishStatusAsync(string id, bool isPublished, CancellationToken ct = default)
+        {
+            var course = await _uow.Course.GetByIdAsync(id, ct)
+                ?? throw new KeyNotFoundException("Course not found.");
+            course.IsPublished = isPublished;
+            await _uow.CommitAsync();
+            return MapToResponse(course);
+        }
+
         // ================= READ =================
         // Test Case Estimation:
         // Decision points (D):

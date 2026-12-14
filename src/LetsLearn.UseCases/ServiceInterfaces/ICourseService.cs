@@ -11,6 +11,7 @@ namespace LetsLearn.UseCases.ServiceInterfaces
     {
         Task<CreateCourseResponse> CreateCourseAsync(CreateCourseRequest dto, Guid userId, CancellationToken ct = default);
         Task<UpdateCourseResponse> UpdateCourseAsync(UpdateCourseRequest dto, CancellationToken ct = default);
+        Task<GetCourseResponse> SetPublishStatusAsync(string id, bool isPublished, CancellationToken ct = default);
         Task<IEnumerable<GetCourseResponse>> GetAllCoursesByUserIdAsync(Guid userId, CancellationToken ct = default);
         Task<IEnumerable<GetCourseResponse>> GetAllCoursesAsync(CancellationToken ct = default);
         Task<IEnumerable<GetCourseResponse>> GetAllCoursesForAdminAsync(CancellationToken ct = default);

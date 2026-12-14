@@ -34,6 +34,8 @@ namespace LetsLearn.Infrastructure.Data
         public DbSet<Conversation> Conversations { get; set; }
         public DbSet<Message> Messages { get; set; }
         public DbSet<Notification> Notifications { get; set; }
+        public DbSet<PushDevice> PushDevices { get; set; }
+        public DbSet<NotificationPreference> NotificationPreferences { get; set; }
         public DbSet<Enrollment> Enrollments { get; set; }
         public DbSet<Question> Questions { get; set; }
         public DbSet<QuestionChoice> QuestionChoices { get; set; }
@@ -50,6 +52,8 @@ namespace LetsLearn.Infrastructure.Data
         public DbSet<LearningProgress> LearningProgresses { get; set; }
         public DbSet<TopicProgress> TopicProgresses { get; set; }
         public DbSet<LearningActivityLog> LearningActivityLogs { get; set; }
+        public DbSet<CourseFinalExam> CourseFinalExams { get; set; }
+        public DbSet<CourseCertificate> CourseCertificates { get; set; }
         public DbSet<AssignmentRubric> AssignmentRubrics { get; set; }
         public DbSet<AssignmentRubricCriterion> AssignmentRubricCriteria { get; set; }
         public DbSet<AiAssignmentGradingJob> AiAssignmentGradingJobs { get; set; }
@@ -78,6 +82,42 @@ namespace LetsLearn.Infrastructure.Data
                 .HasOne<Course>().WithMany()
                 .HasForeignKey(e => e.CourseId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<CourseFinalExam>(entity =>
+            {
+                entity.HasKey(x => x.CourseId);
+                entity.HasIndex(x => x.TopicId).IsUnique();
+                entity.Property(x => x.PassingScorePercent).HasPrecision(5, 2);
+                entity.Property(x => x.CertificateTitle).HasMaxLength(160).IsRequired();
+                entity.Property(x => x.IssuerName).HasMaxLength(160).IsRequired();
+                entity.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne<Topic>().WithOne().HasForeignKey<CourseFinalExam>(x => x.TopicId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<CourseCertificate>(entity =>
+            {
+                entity.HasKey(x => x.Id);
+                entity.HasIndex(x => new { x.StudentId, x.CourseId }).IsUnique();
+                entity.HasIndex(x => x.VerificationCode).IsUnique();
+                entity.HasIndex(x => x.FinalQuizResponseId).IsUnique();
+                entity.Property(x => x.VerificationCode).HasMaxLength(64).IsRequired();
+                entity.Property(x => x.CourseTitle).HasMaxLength(240).IsRequired();
+                entity.Property(x => x.CertificateTitle).HasMaxLength(160).IsRequired();
+                entity.Property(x => x.StudentName).HasMaxLength(240).IsRequired();
+                entity.Property(x => x.IssuerName).HasMaxLength(160).IsRequired();
+                entity.Property(x => x.ScorePercent).HasPrecision(5, 2);
+                entity.Property(x => x.RevocationReason).HasMaxLength(500);
+                entity.HasOne<Course>().WithMany().HasForeignKey(x => x.CourseId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne<User>().WithMany().HasForeignKey(x => x.StudentId).OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne<QuizResponse>().WithMany().HasForeignKey(x => x.FinalQuizResponseId).OnDelete(DeleteBehavior.Restrict);
+            });
+
+            modelBuilder.Entity<QuizResponse>()
+                .HasIndex(x => new { x.StudentId, x.TopicId, x.IdempotencyKey })
+                .IsUnique();
+            modelBuilder.Entity<QuizResponse>()
+                .Property(x => x.IdempotencyKey)
+                .HasMaxLength(80);
 
             // ===== Course -> Section; Section -> Topic =====
             modelBuilder.Entity<Course>()
@@ -228,6 +268,8 @@ namespace LetsLearn.Infrastructure.Data
                 entity.Property(job => job.InputHash).HasMaxLength(64).IsRequired();
                 entity.Property(job => job.RequestHash).HasMaxLength(64).IsRequired();
                 entity.Property(job => job.SubmissionTextSnapshot).HasColumnType("text").IsRequired();
+                entity.Property(job => job.ExtractionManifestJson).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb").IsRequired();
+                entity.Property(job => job.ProcessingStage).HasMaxLength(240).HasDefaultValue("queued").IsRequired();
                 entity.Property(job => job.AssignmentDescriptionSnapshot).HasColumnType("text").IsRequired();
                 entity.Property(job => job.PromptVersion).HasMaxLength(50).IsRequired();
                 entity.Property(job => job.Model).HasMaxLength(200).IsRequired();
@@ -296,6 +338,22 @@ namespace LetsLearn.Infrastructure.Data
                 .HasMany(c => c.Messages).WithOne()
                 .HasForeignKey(m => m.ConversationId)
                 .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<PushDevice>(entity =>
+            {
+                entity.HasKey(device => device.Id);
+                entity.Property(device => device.ExpoPushToken).HasMaxLength(255).IsRequired();
+                entity.Property(device => device.Platform).HasMaxLength(20).IsRequired();
+                entity.HasIndex(device => device.ExpoPushToken).IsUnique();
+                entity.HasIndex(device => device.UserId);
+                entity.HasOne<User>().WithMany().HasForeignKey(device => device.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<NotificationPreference>(entity =>
+            {
+                entity.HasKey(preference => preference.UserId);
+                entity.HasOne<User>().WithMany().HasForeignKey(preference => preference.UserId).OnDelete(DeleteBehavior.Cascade);
+            });
 
             // ===== Comments (thread) =====
             modelBuilder.Entity<Comment>()

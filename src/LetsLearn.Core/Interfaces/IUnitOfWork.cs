@@ -43,6 +43,8 @@ namespace LetsLearn.Core.Interfaces
         ILearningProgressRepository LearningProgresses { get; }
         ITopicProgressRepository TopicProgresses { get; }
         IRepository<LearningActivityLog> LearningActivityLogs { get; }
+        IRepository<CourseFinalExam> CourseFinalExams { get; }
+        IRepository<CourseCertificate> CourseCertificates { get; }
         IAssignmentRubricRepository AssignmentRubrics { get; }
         IAiAssignmentGradingRepository AiAssignmentGradingJobs { get; }
         IAiAssignmentGradeDraftRepository AiAssignmentGradeDrafts { get; }

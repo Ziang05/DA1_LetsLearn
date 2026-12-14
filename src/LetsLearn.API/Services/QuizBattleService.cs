@@ -16,15 +16,17 @@ public sealed record BattleReviewDto(int QuestionIndex, string Question, string 
     bool? IsCorrect, string? Explanation);
 public sealed record BattlePlayerDto(Guid UserId, string Username, string? Avatar, int Score, int AnsweredCount, int Streak, bool RocketUsed, bool IsHost);
 public sealed record BattleAnswerRequest(int QuestionIndex, Guid? ChoiceId, bool UseRocket = false);
+public sealed record BattleAdvanceRequest(int ExpectedQuestionIndex);
 public sealed record BattleAnswerDto(int QuestionIndex, Guid? ChoiceId, bool Correct, int Points, int Score);
 public sealed record BattleResultDto(Guid UserId, string Username, string? Avatar, int Score, int CorrectCount, long TotalAnswerMilliseconds, int Rank);
+public sealed record BattlePlayerReviewDto(Guid UserId, string Username, IReadOnlyList<BattleReviewDto> Answers);
 public sealed record LeaderboardRowDto(Guid UserId, string Username, string? Avatar, long Points, int Rank);
 public sealed record BattleStateDto(Guid Id, Guid HostId, string JoinCode, string Status, int QuestionCount, int DurationSeconds,
     string Difficulty, DateTime CreatedAt, DateTime? StartedAt, DateTime? CompletedAt, DateTime ServerNow, int CurrentQuestionIndex,
     DateTime? Deadline, bool Finished, int AnswersThisQuestion, bool AnsweredCurrentQuestion, Guid? MyAnswerChoiceId,
     IReadOnlyList<BattleQuestionDto> Questions,
     IReadOnlyList<BattlePlayerDto> Players, IReadOnlyList<BattleResultDto>? Results,
-    IReadOnlyList<BattleReviewDto>? Review, Guid? RematchBattleId);
+    IReadOnlyList<BattleReviewDto>? Review, Guid? RematchBattleId, IReadOnlyList<BattlePlayerReviewDto>? PlayerReviews);
 
 public sealed class QuizBattleService(LetsLearnContext db, IHubContext<QuizBattleHub> hub,
     TimeProvider clock, ILogger<QuizBattleService> logger)
@@ -128,19 +130,21 @@ public sealed class QuizBattleService(LetsLearnContext db, IHubContext<QuizBattl
         return await GetAsync(battleId, userId, ct);
     }
 
-    public async Task<BattleStateDto> AdvanceAsync(Guid battleId, Guid userId, CancellationToken ct)
+    public async Task<BattleStateDto> AdvanceAsync(Guid battleId, Guid userId, int expectedQuestionIndex, CancellationToken ct)
     {
-        await WithBattleLockAsync(battleId, async battle =>
+        var advanced = await WithBattleLockAsync(battleId, async battle =>
         {
             if (battle.HostId != userId) throw new UnauthorizedAccessException("Only the host can advance questions.");
-            if (battle.Status != "active") throw new InvalidOperationException("The battle is not active.");
+            // A repeated or delayed click applies only to the question the teacher saw.
+            // Once another request advances it, the same request becomes a no-op.
+            if (battle.Status != "active" || battle.CurrentQuestionIndex != expectedQuestionIndex) return false;
             if (!battle.QuestionStartedAt.HasValue || Now < battle.QuestionStartedAt.Value) throw new InvalidOperationException("The question has not started yet.");
             await ResetMissedStreaksAsync(battle, ct);
             AdvanceQuestion(battle, Now);
             return true;
         }, ct);
         var state = await GetAsync(battleId, userId, ct);
-        await PublishAsync(battleId, state.Status == "completed" ? "BattleCompleted" : "BattleQuestionChanged");
+        if (advanced) await PublishAsync(battleId, state.Status == "completed" ? "BattleCompleted" : "BattleQuestionChanged");
         return state;
     }
 
@@ -227,62 +231,82 @@ public sealed class QuizBattleService(LetsLearnContext db, IHubContext<QuizBattl
 
     public async Task<BattleStateDto> GetAsync(Guid battleId, Guid userId, CancellationToken ct)
     {
+        // Room reads are frequent during a battle. Avoid taking FOR UPDATE for every
+        // poll; only contend for the row when a timer actually needs to advance.
+        var preflight = await db.QuizBattles.AsNoTracking().Where(b => b.Id == battleId)
+            .Select(b => new { b.HostId, b.Status, b.QuestionStartedAt, b.SecondsPerQuestion }).SingleOrDefaultAsync(ct)
+            ?? throw new KeyNotFoundException("Battle not found.");
+        if (preflight.HostId != userId
+            && !await db.QuizBattleParticipants.AsNoTracking().AnyAsync(p => p.BattleId == battleId && p.UserId == userId, ct))
+            throw new UnauthorizedAccessException("You are not in this battle.");
         var advanced = false;
-        var state = await WithBattleLockAsync(battleId, async battle =>
+        if (preflight.Status == "active" && preflight.QuestionStartedAt.HasValue
+            && Now >= preflight.QuestionStartedAt.Value.AddSeconds(preflight.SecondsPerQuestion))
         {
-            if (battle.HostId != userId) RequireParticipant(battle, userId);
-            var now = Now;
-            advanced = await CompleteIfReadyAsync(battle, now, ct);
-            var users = await UsersAsync(battle, ct);
-            var finished = battle.Status == "completed";
-            var index = battle.Status == "active" && now >= battle.StartedAt!.Value && battle.CurrentQuestionIndex < battle.QuestionCount ? battle.CurrentQuestionIndex : -1;
-            var answerCounts = await db.QuizBattleAnswers.AsNoTracking().Where(a => a.BattleId == battleId)
-                .GroupBy(a => a.UserId).Select(g => new { UserId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(g => g.UserId, g => g.Count, ct);
-            var answersThisQuestion = await db.QuizBattleAnswers.AsNoTracking()
-                .CountAsync(a => a.BattleId == battleId && a.QuestionIndex == battle.CurrentQuestionIndex, ct);
-            var currentAnswer = index >= 0
-                ? await db.QuizBattleAnswers.AsNoTracking().SingleOrDefaultAsync(a => a.BattleId == battleId
-                    && a.UserId == userId && a.QuestionIndex == index, ct)
-                : null;
-            var answers = finished
-                ? await db.QuizBattleAnswers.AsNoTracking().Where(a => a.BattleId == battleId).ToListAsync(ct)
-                : new List<QuizBattleAnswer>();
-            var myAnswers = answers.Where(a => a.UserId == userId).OrderBy(a => a.QuestionIndex).ToList();
-            IReadOnlyList<BattleQuestionDto> questions = Array.Empty<BattleQuestionDto>();
-            if (index >= 0)
-            {
-                var question = Snapshots(battle)[index];
-                questions = new[] { new BattleQuestionDto(index, question.Text, question.Choices.Select(c => new BattleChoiceDto(c.Id, c.Text)).ToList()) };
-            }
-            var players = battle.Participants.OrderByDescending(p => p.Score).ThenBy(p => p.JoinedAt).ThenBy(p => p.UserId).Select(p =>
-                new BattlePlayerDto(p.UserId, users[p.UserId].Username, users[p.UserId].Avatar, p.Score,
-                    answerCounts.GetValueOrDefault(p.UserId), p.Streak, p.RocketUsed, false)).ToList();
-            var review = battle.Status == "completed" && battle.HostId != userId ? BuildReview(battle, myAnswers) : null;
-            var rematchBattleId = battle.Status == "completed"
-                ? await db.QuizBattles.AsNoTracking().Where(b => b.RematchOfBattleId == battle.Id)
-                    .Select(b => (Guid?)b.Id).SingleOrDefaultAsync(ct)
-                : null;
-            return new BattleStateDto(battle.Id, battle.HostId, battle.JoinCode, battle.Status, battle.QuestionCount, battle.SecondsPerQuestion,
-                battle.Difficulty,
-                battle.CreatedAt, battle.StartedAt, battle.CompletedAt, now, index,
-                battle.Status == "active" && battle.QuestionStartedAt.HasValue ? battle.QuestionStartedAt.Value.AddSeconds(battle.SecondsPerQuestion) : null,
-                finished,
-                answersThisQuestion,
-                currentAnswer != null, currentAnswer?.ChoiceId,
-                questions, players,
-                battle.Status == "completed" ? RankResults(battle, users, answers) : null,
-                review, rematchBattleId);
-        }, ct);
+            advanced = await WithBattleLockAsync(battleId, battle =>
+                CompleteIfReadyAsync(battle, Now, ct), ct);
+        }
+
+        var battleState = await db.QuizBattles.AsNoTracking().Include(b => b.Participants)
+            .SingleOrDefaultAsync(b => b.Id == battleId, ct) ?? throw new KeyNotFoundException("Battle not found.");
+        if (battleState.HostId != userId && !battleState.Participants.Any(p => p.UserId == userId))
+            throw new UnauthorizedAccessException("You are not in this battle.");
+        var now = Now;
+        var users = await UsersAsync(battleState, ct);
+        var finished = battleState.Status == "completed";
+        var index = battleState.Status == "active" && now >= battleState.StartedAt!.Value
+            && battleState.CurrentQuestionIndex < battleState.QuestionCount ? battleState.CurrentQuestionIndex : -1;
+        var answerCounts = await db.QuizBattleAnswers.AsNoTracking().Where(a => a.BattleId == battleId)
+            .GroupBy(a => a.UserId).Select(g => new { UserId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(g => g.UserId, g => g.Count, ct);
+        var answersThisQuestion = await db.QuizBattleAnswers.AsNoTracking()
+            .CountAsync(a => a.BattleId == battleId && a.QuestionIndex == battleState.CurrentQuestionIndex, ct);
+        var currentAnswer = index >= 0
+            ? await db.QuizBattleAnswers.AsNoTracking().SingleOrDefaultAsync(a => a.BattleId == battleId
+                && a.UserId == userId && a.QuestionIndex == index, ct)
+            : null;
+        // Hosts can review live submissions; learners receive their own review only at the end.
+        var answers = battleState.HostId == userId || finished
+            ? await db.QuizBattleAnswers.AsNoTracking().Where(a => a.BattleId == battleId).ToListAsync(ct)
+            : new List<QuizBattleAnswer>();
+        var myAnswers = finished && battleState.HostId != userId
+            ? answers.Where(a => a.UserId == userId).OrderBy(a => a.QuestionIndex).ToList()
+            : new List<QuizBattleAnswer>();
+        IReadOnlyList<BattleQuestionDto> questions = Array.Empty<BattleQuestionDto>();
+        if (index >= 0)
+        {
+            var question = Snapshots(battleState)[index];
+            questions = new[] { new BattleQuestionDto(index, question.Text, question.Choices.Select(c => new BattleChoiceDto(c.Id, c.Text)).ToList()) };
+        }
+        var players = battleState.Participants.OrderByDescending(p => p.Score).ThenBy(p => p.JoinedAt).ThenBy(p => p.UserId).Select(p =>
+            new BattlePlayerDto(p.UserId, users[p.UserId].Username, users[p.UserId].Avatar, p.Score,
+                answerCounts.GetValueOrDefault(p.UserId), p.Streak, p.RocketUsed, false)).ToList();
+        var review = finished && battleState.HostId != userId ? BuildReview(battleState, myAnswers) : null;
+        var playerReviews = battleState.HostId == userId
+            ? battleState.Participants.Select(participant => new BattlePlayerReviewDto(participant.UserId,
+                users[participant.UserId].Username,
+                BuildPlayerReview(battleState, answers.Where(a => a.UserId == participant.UserId).ToList(), finished)))
+                .OrderBy(row => users[row.UserId].Username, StringComparer.OrdinalIgnoreCase).ToList()
+            : null;
+        var rematchBattleId = finished
+            ? await db.QuizBattles.AsNoTracking().Where(b => b.RematchOfBattleId == battleState.Id)
+                .Select(b => (Guid?)b.Id).SingleOrDefaultAsync(ct)
+            : null;
+        var state = new BattleStateDto(battleState.Id, battleState.HostId, battleState.JoinCode, battleState.Status,
+            battleState.QuestionCount, battleState.SecondsPerQuestion, battleState.Difficulty, battleState.CreatedAt,
+            battleState.StartedAt, battleState.CompletedAt, now, index,
+            battleState.Status == "active" && battleState.QuestionStartedAt.HasValue
+                ? battleState.QuestionStartedAt.Value.AddSeconds(battleState.SecondsPerQuestion) : null,
+            finished, answersThisQuestion, currentAnswer != null, currentAnswer?.ChoiceId, questions, players,
+            finished ? RankResults(battleState, users, answers) : null, review, rematchBattleId, playerReviews);
         if (advanced) await PublishAsync(battleId, state.Status == "completed" ? "BattleCompleted" : "BattleQuestionChanged");
         return state;
     }
 
     public async Task<BattleAnswerDto> AnswerAsync(Guid battleId, Guid userId, BattleAnswerRequest request, CancellationToken ct)
     {
-        var receipt = await WithBattleLockAsync(battleId, async battle =>
+        var receipt = await WithAnswerLockAsync(battleId, userId, async (battle, participant) =>
         {
-            var participant = RequireParticipant(battle, userId);
             var previous = await db.QuizBattleAnswers.SingleOrDefaultAsync(a => a.BattleId == battleId
                 && a.UserId == userId && a.QuestionIndex == request.QuestionIndex, ct);
             if (previous != null)
@@ -323,10 +347,33 @@ public sealed class QuizBattleService(LetsLearnContext db, IHubContext<QuizBattl
         return receipt;
     }
 
+    // Answers from different learners share the battle row lock and lock only their own
+    // participant row. Advances take FOR UPDATE, so they wait for in-flight answers while
+    // submissions from the rest of the room can commit concurrently.
+    private async Task<T> WithAnswerLockAsync<T>(Guid battleId, Guid userId,
+        Func<QuizBattle, QuizBattleParticipant, Task<T>> action, CancellationToken ct)
+    {
+        db.ChangeTracker.Clear();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var battleQuery = db.Database.IsNpgsql()
+            ? db.QuizBattles.FromSqlInterpolated($"SELECT * FROM \"QuizBattles\" WHERE \"Id\" = {battleId} FOR SHARE")
+            : db.QuizBattles.Where(b => b.Id == battleId);
+        var battle = await battleQuery.SingleOrDefaultAsync(ct) ?? throw new KeyNotFoundException("Battle not found.");
+        var participantQuery = db.Database.IsNpgsql()
+            ? db.QuizBattleParticipants.FromSqlInterpolated($"SELECT * FROM \"QuizBattleParticipants\" WHERE \"BattleId\" = {battleId} AND \"UserId\" = {userId} FOR UPDATE")
+            : db.QuizBattleParticipants.Where(p => p.BattleId == battleId && p.UserId == userId);
+        var participant = await participantQuery.SingleOrDefaultAsync(ct)
+            ?? throw new UnauthorizedAccessException("You are not in this battle.");
+        var result = await action(battle, participant);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
     public Task<IReadOnlyList<BattleResultDto>> ResultsAsync(Guid battleId, Guid userId, CancellationToken ct) =>
         WithBattleLockAsync(battleId, async battle =>
         {
-            RequireParticipant(battle, userId);
+            if (battle.HostId != userId) RequireParticipant(battle, userId);
             await CompleteIfReadyAsync(battle, Now, ct);
             if (battle.Status != "completed") throw new InvalidOperationException("Results are available after the battle ends.");
             return RankResults(battle, await UsersAsync(battle, ct),
@@ -510,14 +557,35 @@ public sealed class QuizBattleService(LetsLearnContext db, IHubContext<QuizBattl
             var submitted = myAnswers.FirstOrDefault(a => a.QuestionIndex == index);
             var selected = submitted == null ? null : question.Choices.FirstOrDefault(c => c.Id == submitted.ChoiceId);
             var correct = question.Choices.First(c => c.IsCorrect);
-            var explanation = !string.IsNullOrWhiteSpace(selected?.Feedback)
-                ? selected.Feedback
-                : !string.IsNullOrWhiteSpace(correct.Feedback)
-                    ? correct.Feedback
-                    : submitted?.IsCorrect == true ? question.FeedbackOfTrue : question.FeedbackOfFalse;
+            var explanation = submitted == null ? null
+                : !string.IsNullOrWhiteSpace(selected?.Feedback) ? selected.Feedback
+                : !string.IsNullOrWhiteSpace(correct.Feedback) ? correct.Feedback
+                : submitted.IsCorrect ? question.FeedbackOfTrue : question.FeedbackOfFalse;
             return new BattleReviewDto(index, question.Text, NormalizeQuestionDifficulty(question.Difficulty), selected?.Text, correct.Text,
                 submitted == null ? null : submitted.IsCorrect, explanation);
         }).ToList();
+    }
+
+    private static IReadOnlyList<BattleReviewDto> BuildPlayerReview(QuizBattle battle,
+        List<QuizBattleAnswer> playerAnswers, bool finished)
+    {
+        var snapshots = Snapshots(battle);
+        var visibleCount = finished ? battle.QuestionCount : battle.CurrentQuestionIndex + 1;
+        var answersByQuestion = playerAnswers.ToDictionary(answer => answer.QuestionIndex);
+        return snapshots.Select((question, index) => (question, index))
+            .Where(item => item.index < visibleCount && (finished || answersByQuestion.ContainsKey(item.index)))
+            .Select(item =>
+            {
+                answersByQuestion.TryGetValue(item.index, out var submitted);
+                var selected = submitted == null ? null : item.question.Choices.FirstOrDefault(c => c.Id == submitted.ChoiceId);
+                var correct = item.question.Choices.First(c => c.IsCorrect);
+                var explanation = submitted == null ? null
+                    : !string.IsNullOrWhiteSpace(selected?.Feedback) ? selected.Feedback
+                    : !string.IsNullOrWhiteSpace(correct.Feedback) ? correct.Feedback
+                    : submitted.IsCorrect ? item.question.FeedbackOfTrue : item.question.FeedbackOfFalse;
+                return new BattleReviewDto(item.index, item.question.Text, NormalizeQuestionDifficulty(item.question.Difficulty),
+                    selected?.Text, correct.Text, submitted?.IsCorrect, explanation);
+            }).ToList();
     }
 
     private async Task<string> NewJoinCodeAsync(CancellationToken ct)

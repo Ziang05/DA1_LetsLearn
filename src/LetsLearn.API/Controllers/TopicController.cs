@@ -36,10 +36,11 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                if (!User.IsInRole("Teacher")) return Forbid();
                 _logger.LogInformation("Creating topic for section {SectionId} in course {CourseId}",
                     request.SectionId, courseId);
 
-                var created = await _topicService.CreateTopicAsync(request, ct);
+                var created = await _topicService.CreateTopicAsync(courseId, request, GetUserId(), ct);
                 _logger.LogInformation("Topic {TopicId} created successfully for section {SectionId}",
                     created.Id, request.SectionId);
 
@@ -47,6 +48,14 @@ namespace LetsLearn.API.Controllers
                     nameof(GetTopicById),
                     new { courseId, id = created.Id },
                     created);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
             }
             catch (Exception ex)
             {
@@ -67,6 +76,7 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                if (!User.IsInRole("Teacher")) return Forbid();
                 if (id != request.Id)
                 {
                     _logger.LogWarning("Mismatched IDs: URL ID {UrlId} != Body ID {BodyId}", id, request.Id);
@@ -75,7 +85,7 @@ namespace LetsLearn.API.Controllers
 
                 _logger.LogInformation("Updating topic {TopicId} in course {CourseId}", id, courseId);
 
-                var updated = await _topicService.UpdateTopicAsync(request, ct);
+                var updated = await _topicService.UpdateTopicAsync(courseId, request, GetUserId(), ct);
                 if (updated is null)
                 {
                     _logger.LogWarning("Topic {TopicId} not found", id);
@@ -84,6 +94,14 @@ namespace LetsLearn.API.Controllers
 
                 _logger.LogInformation("Topic {TopicId} updated successfully", id);
                 return Ok(updated);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
+            catch (KeyNotFoundException ex)
+            {
+                return NotFound(new { error = ex.Message });
             }
             catch (Exception ex)
             {
@@ -103,9 +121,10 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                if (!User.IsInRole("Teacher")) return Forbid();
                 _logger.LogInformation("Deleting topic {TopicId} from course {CourseId}", id, courseId);
 
-                var deleted = await _topicService.DeleteTopicAsync(id, ct);
+                var deleted = await _topicService.DeleteTopicAsync(courseId, id, GetUserId(), ct);
                 if (!deleted)
                 {
                     _logger.LogWarning("Topic {TopicId} not found", id);
@@ -115,11 +134,23 @@ namespace LetsLearn.API.Controllers
                 _logger.LogInformation("Topic {TopicId} deleted successfully", id);
                 return NoContent();
             }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error deleting topic {TopicId}", id);
                 return StatusCode(StatusCodes.Status500InternalServerError, "Failed to delete topic");
             }
+        }
+
+        private Guid GetUserId()
+        {
+            var value = User.FindFirstValue("userID") ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!Guid.TryParse(value, out var userId) || userId == Guid.Empty)
+                throw new UnauthorizedAccessException("Invalid or missing user identity.");
+            return userId;
         }
 
         // GET /course/{courseId}/topic/{id}
@@ -224,9 +255,10 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                if (!User.IsInRole("Teacher")) return Forbid();
                 _logger.LogInformation("Saving meeting history for topic {TopicId} in course {CourseId}", id, courseId);
 
-                var result = await _topicService.SaveMeetingHistoryAsync(id, request, ct);
+                var result = await _topicService.SaveMeetingHistoryAsync(id, request, GetUserId(), ct);
                 if (!result)
                 {
                     _logger.LogWarning("Topic meeting {TopicId} not found", id);
@@ -253,15 +285,20 @@ namespace LetsLearn.API.Controllers
         {
             try
             {
+                if (!User.IsInRole("Teacher")) return Forbid();
                 _logger.LogInformation("Sending student notifications for topic {TopicId} in course {CourseId}", id, courseId);
 
-                var count = await _topicService.NotifyStudentsAsync(id, ct);
+                var count = await _topicService.NotifyStudentsAsync(id, GetUserId(), ct);
 
                 return Ok(new { message = $"Notification sent to {count} student(s).", count });
             }
             catch (KeyNotFoundException)
             {
                 return NotFound(new { message = "Topic not found." });
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return Forbid();
             }
             catch (Exception ex)
             {
