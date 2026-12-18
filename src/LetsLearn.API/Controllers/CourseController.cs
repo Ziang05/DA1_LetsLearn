@@ -118,7 +118,7 @@ namespace LetsLearn.API.Controllers
         private string CreateLiveKitToken(string userId, string userName, string roomName, string apiKey, string apiSecret, string metadataJson)
         {
             var now = DateTimeOffset.UtcNow;
-            var exp = now.AddHours(24);
+            var exp = now.AddHours(2);
 
             // Create video permissions as proper object for JSON serialization
             var videoPermissions = new Dictionary<string, object>

@@ -41,6 +41,7 @@ builder.Services.AddHttpContextAccessor();
 // SignalR — cho phép real-time messaging
 builder.Services.AddSignalR();
 builder.Services.AddScoped<QuizBattleService>();
+builder.Services.AddScoped<VnpayCallbackProcessor>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddHostedService<QuizBattleCompletionWorker>();
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
