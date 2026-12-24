@@ -183,10 +183,6 @@ namespace LetsLearn.Infrastructure.Migrations
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("IdempotencyKey")
-                        .HasMaxLength(80)
-                        .HasColumnType("character varying(80)");
-
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -409,9 +405,6 @@ namespace LetsLearn.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("StudentId", "TopicId", "IdempotencyKey")
-                        .IsUnique();
 
                     b.ToTable("AssignmentResponses");
                 });
@@ -1276,6 +1269,10 @@ namespace LetsLearn.Infrastructure.Migrations
                     b.Property<DateTime?>("StartedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<string>("Status")
                         .HasColumnType("text");
 
@@ -1286,6 +1283,9 @@ namespace LetsLearn.Infrastructure.Migrations
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("StudentId", "TopicId", "IdempotencyKey")
+                        .IsUnique();
 
                     b.ToTable("QuizResponses");
                 });

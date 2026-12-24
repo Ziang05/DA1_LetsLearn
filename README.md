@@ -33,25 +33,25 @@ Quiz Battle lets learners compete on questions from a published course. The API 
 
 ### HTTP API
 
-All Quiz Battle and leaderboard endpoints require authentication. The battle controller is available under both `/quiz-battles` and `/api/quiz-battles`.
+All Quiz Battle and leaderboard endpoints require authentication under `/quiz-battles` and `/leaderboard`.
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
-| `POST` | `/api/quiz-battles` | Create a room. Body: `{ "courseId": "...", "questionCount": 10, "durationMinutes": 10, "difficulty": "mixed" }`. |
-| `POST` | `/api/quiz-battles/join/{code}` | Join with a six-digit code. |
-| `POST` | `/api/quiz-battles/{id}/start` | Start as host. |
-| `POST` | `/api/quiz-battles/{id}/answers` | Submit the current answer. Body: `{ "questionIndex": 0, "choiceId": "..." }`. |
-| `POST` | `/api/quiz-battles/{id}/end` | End an active match early as host. |
-| `POST` | `/api/quiz-battles/{id}/rematch` | Create or retrieve the host's rematch. |
-| `GET` | `/api/quiz-battles/{id}` | Get the caller's room state, current question, and—after completion—results and answer review. |
-| `GET` | `/api/quiz-battles/{id}/results` | Get final results after the match ends. |
-| `DELETE` | `/api/quiz-battles/{id}/leave` | Leave a waiting room; the host closes it. |
-| `GET` | `/api/leaderboard?period=all&courseId={id}` | Get up to 50 ranked learners. `period` is `all`, `month`, or `week`; omit `courseId` for the overall board. |
-| `PATCH` | `/api/question/{questionId}/difficulty` | Set a question bank item's difficulty as its course teacher. Body: `{ "difficulty": "hard" }`. |
+| `POST` | `/quiz-battles` | Create a room. Body: `{ "courseId": "...", "questionCount": 10, "durationMinutes": 10, "difficulty": "mixed" }`. |
+| `POST` | `/quiz-battles/join/{code}` | Join with a six-digit code. |
+| `POST` | `/quiz-battles/{id}/start` | Start as host. |
+| `POST` | `/quiz-battles/{id}/answers` | Submit the current answer. Body: `{ "questionIndex": 0, "choiceId": "..." }`. |
+| `POST` | `/quiz-battles/{id}/end` | End an active match early as host. |
+| `POST` | `/quiz-battles/{id}/rematch` | Create or retrieve the host's rematch. |
+| `GET` | `/quiz-battles/{id}` | Get the caller's room state, current question, and—after completion—results and answer review. |
+| `GET` | `/quiz-battles/{id}/results` | Get final results after the match ends. |
+| `DELETE` | `/quiz-battles/{id}/leave` | Leave a waiting room; the host closes it. |
+| `GET` | `/leaderboard?period=all&courseId={id}` | Get up to 50 ranked learners. `period` is `all`, `month`, or `week`; omit `courseId` for the overall board. |
+| `PATCH` | `/question/{questionId}/difficulty` | Set a question bank item's difficulty as its course teacher. Body: `{ "difficulty": "hard" }`. |
 
 ### Real-time updates
 
-The authenticated SignalR hub is available at `/hubs/quiz-battle`. A client invokes `JoinBattle` with a battle ID to subscribe to that participant's room. The server publishes `PlayerJoined`, `PlayerLeft`, `BattleStarted`, `AnswerReceived`, `BattleCompleted`, `RoomClosed`, and `RematchCreated` notifications. These notifications signal that state changed; clients should call `GET /api/quiz-battles/{id}` for the authoritative state. Periodic REST sync provides recovery when a connection drops.
+The authenticated SignalR hub is available at `/hubs/quiz-battle`. A client invokes `JoinBattle` with a battle ID to subscribe to that participant's room. The server publishes `PlayerJoined`, `PlayerLeft`, `BattleStarted`, `AnswerReceived`, `BattleCompleted`, `RoomClosed`, and `RematchCreated` notifications. These notifications signal that state changed; clients should call `GET /quiz-battles/{id}` for the authoritative state. Periodic REST sync provides recovery when a connection drops.
 
 ### Database
 

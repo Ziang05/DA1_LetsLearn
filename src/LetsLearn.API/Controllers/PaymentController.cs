@@ -1,13 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Globalization;
 using System.Threading.Tasks;
+using LetsLearn.API.Services;
 using LetsLearn.Core.Entities;
 using LetsLearn.Core.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace LetsLearn.API.Controllers
 {
@@ -18,12 +20,17 @@ namespace LetsLearn.API.Controllers
         private readonly IPaymentService _paymentService;
         private readonly IUnitOfWork _uow;
         private readonly IConfiguration _configuration;
+        private readonly VnpayCallbackProcessor _callbackProcessor;
+        private readonly ILogger<PaymentController> _logger;
 
-        public PaymentController(IPaymentService paymentService, IUnitOfWork uow, IConfiguration configuration)
+        public PaymentController(IPaymentService paymentService, IUnitOfWork uow, IConfiguration configuration,
+            VnpayCallbackProcessor callbackProcessor, ILogger<PaymentController> logger)
         {
             _paymentService = paymentService;
             _uow = uow;
             _configuration = configuration;
+            _callbackProcessor = callbackProcessor;
+            _logger = logger;
         }
 
         [HttpGet("create-url")]
@@ -49,7 +56,7 @@ namespace LetsLearn.API.Controllers
             if (existingPayment != null)
                 return BadRequest("You have already paid for this course.");
 
-            var orderId = DateTime.Now.Ticks.ToString();
+            var orderId = Guid.NewGuid().ToString("N");
             var payment = new Payment
             {
                 Id = Guid.NewGuid(),
@@ -73,67 +80,33 @@ namespace LetsLearn.API.Controllers
         [HttpGet("vnpay-return")]
         public async Task<IActionResult> VnpayReturn()
         {
-            if (Request.Query.Count > 0)
-            {
-                var vnpayData = Request.Query.ToDictionary(x => x.Key, x => x.Value.ToString());
-                var orderId = vnpayData.GetValueOrDefault("vnp_TxnRef");
-                var vnp_TransactionNo = vnpayData.GetValueOrDefault("vnp_TransactionNo");
-                var vnp_ResponseCode = vnpayData.GetValueOrDefault("vnp_ResponseCode");
-                var vnp_TransactionStatus = vnpayData.GetValueOrDefault("vnp_TransactionStatus");
-                var vnp_Amount = vnpayData.GetValueOrDefault("vnp_Amount");
+            var result = await _callbackProcessor.ProcessAsync(ReadCallbackData(), HttpContext.RequestAborted);
+            if (result.ResponseCode is not ("00" or "02") || result.PaymentStatus is null || result.CourseId is null)
+                return BadRequest(result.Message);
 
-                bool isValidSignature = _paymentService.ValidateCallback(vnpayData);
-
-                if (isValidSignature)
-                {
-                    var payment = (await _uow.Payments.FindAsync(p => p.OrderId == orderId)).FirstOrDefault();
-                    if (payment != null && payment.Status == "Pending")
-                    {
-                        if (vnp_ResponseCode == "00" && vnp_TransactionStatus == "00")
-                        {
-                            // VNPay signs the callback, but also bind it to the amount stored for this order.
-                            var expectedAmount = (long)(payment.Amount * 100m);
-                            if (!long.TryParse(vnp_Amount, NumberStyles.None, CultureInfo.InvariantCulture, out var callbackAmount) || callbackAmount != expectedAmount)
-                                return BadRequest("Payment amount does not match the order.");
-
-                            payment.Status = "Success";
-                            payment.TransactionId = vnp_TransactionNo;
-                            payment.PaidAt = DateTime.UtcNow;
-
-                            // Persist payment, enrollment, and course count together. If enrollment fails,
-                            // the payment must remain pending so the callback can be safely retried.
-                            await _uow.ExecuteInTransactionAsync(async ct =>
-                            {
-                                var enrollmentExists = await _uow.Enrollments.ExistsAsync(e => e.CourseId == payment.CourseId && e.StudentId == payment.UserId);
-                                if (!enrollmentExists)
-                                {
-                                    await _uow.Enrollments.AddAsync(new Enrollment
-                                    {
-                                        StudentId = payment.UserId,
-                                        CourseId = payment.CourseId,
-                                        JoinDate = DateTime.UtcNow
-                                    });
-
-                                    var course = await _uow.Course.GetByIdAsync(payment.CourseId, ct);
-                                    if (course != null) course.TotalJoined += 1;
-                                }
-                                return true;
-                            });
-                        }
-                        else
-                        {
-                            payment.Status = "Failed";
-                            await _uow.CommitAsync();
-                        }
-                        
-                        var mobileReturnUrl = _configuration["Payment:MobileReturnUrl"] ?? "letslearn://payment-result";
-                        var separator = mobileReturnUrl.Contains('?') ? "&" : "?";
-                        return Redirect($"{mobileReturnUrl}{separator}paymentStatus={Uri.EscapeDataString(payment.Status)}&courseId={Uri.EscapeDataString(payment.CourseId)}");
-                    }
-                }
-            }
-
-            return BadRequest("Invalid payment callback");
+            var mobileReturnUrl = _configuration["Payment:MobileReturnUrl"] ?? "letslearn://payment-result";
+            var separator = mobileReturnUrl.Contains('?') ? "&" : "?";
+            return Redirect($"{mobileReturnUrl}{separator}paymentStatus={Uri.EscapeDataString(result.PaymentStatus)}&courseId={Uri.EscapeDataString(result.CourseId)}");
         }
+
+        [HttpGet("vnpay-ipn")]
+        [AllowAnonymous]
+        public async Task<IActionResult> VnpayIpn()
+        {
+            try
+            {
+                var result = await _callbackProcessor.ProcessAsync(ReadCallbackData(), HttpContext.RequestAborted);
+                return Ok(new { RspCode = result.ResponseCode, Message = result.Message });
+            }
+            catch (Exception exception)
+            {
+                _logger.LogError(exception, "VNPay IPN processing failed.");
+                return Ok(new { RspCode = "99", Message = "Unknown error." });
+            }
+        }
+
+        private IDictionary<string, string> ReadCallbackData() => Request.Query
+            .Where(item => item.Key.StartsWith("vnp_", StringComparison.Ordinal))
+            .ToDictionary(item => item.Key, item => item.Value.ToString(), StringComparer.Ordinal);
     }
 }

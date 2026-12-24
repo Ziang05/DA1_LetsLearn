@@ -39,6 +39,7 @@ namespace LetsLearn.API.Hubs
     /// ChatHub xử lý real-time messaging qua SignalR.
     /// Dùng lại IMessageService và IConversationService sẵn có.
     /// </summary>
+    [Authorize]
     public class ChatHub : Hub
     {
         private readonly IMessageService _messageService;

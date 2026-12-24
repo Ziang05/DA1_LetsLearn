@@ -8,7 +8,6 @@ namespace LetsLearn.API.Controllers;
 [ApiController]
 [Authorize]
 [Route("quiz-battles")]
-[Route("api/quiz-battles")]
 public sealed class QuizBattleController(QuizBattleService service) : ControllerBase
 {
     [HttpPost]
@@ -52,7 +51,6 @@ public sealed class QuizBattleController(QuizBattleService service) : Controller
         await Execute(() => service.ResultsAsync(id, UserId(), ct));
 
     [HttpGet("/leaderboard")]
-    [HttpGet("/api/leaderboard")]
     public async Task<IActionResult> Leaderboard([FromQuery] string period = "all", [FromQuery] string? courseId = null, CancellationToken ct = default) =>
         await Execute(() => service.LeaderboardAsync(period, courseId, UserId(), ct));
 
